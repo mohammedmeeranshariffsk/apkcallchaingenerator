@@ -264,7 +264,7 @@ def _analyze_method(method, entry_taint, return_summaries, definitions, behaviou
                                 "Branch outcome controls whether this sink instruction is reachable",
                                 sink_origins,
                                 tuple(value for value in branch.operands
-                                      if re.match(r"^[vp]\\d+$", value.strip())),
+                                      if re.match(r"^[vp]\d+$", value.strip())),
                             )
 
             callee = definitions.get(target)
