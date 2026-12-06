@@ -1,4 +1,4 @@
-"""Group and rank call-graph candidates before expensive downstream analysis.
+""""Group and rank call-graph candidates before expensive downstream analysis.
 
 Scores reflect static indicator correlation only. They do not represent data-flow
 confidence or prove that SMS content reaches a network sink.
@@ -28,9 +28,19 @@ class CandidatePathGroup:
     rank: int
 
 
+def _method_key(method: MethodReference) -> tuple[str, str, str]:
+    return (method.class_descriptor, method.name, method.descriptor)
+
+
 def _match_key(match: ApiIndicatorMatch) -> tuple:
     edge = match.invocation
-    return (match.role, match.caller, edge.target, edge.smali_file, edge.line_number)
+    return (
+        match.role,
+        _method_key(match.caller),
+        _method_key(edge.target),
+        edge.smali_file,
+        edge.line_number,
+    )
 
 
 def group_and_rank_candidate_paths(
@@ -85,10 +95,7 @@ def group_and_rank_candidate_paths(
                 path.sink.invocation.target.name,
             ),
         ))
-        method_key = tuple(
-            (method.class_descriptor, method.name, method.descriptor)
-            for method in methods
-        )
+        method_key = tuple(_method_key(method) for method in methods)
         scored.append((
             score, hops, method_key, source_caller, sink_caller, methods,
             ordered_paths, route_transformations, route_supporting, breakdown,
