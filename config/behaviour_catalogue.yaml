@@ -72,12 +72,34 @@ behaviours:
         - class: Ljava/io/FileOutputStream;
           methods: [write]
           sink_arguments: [0]
+        - class: Ljava/io/BufferedOutputStream;
+          methods: [write]
+          sink_arguments: [0]
+        - class: Ljava/io/DataOutputStream;
+          methods: [write, writeBytes, writeChars, writeUTF]
+          sink_arguments: [0]
+        - class: Ljava/io/OutputStreamWriter;
+          methods: [write]
+          sink_arguments: [0]
+        - class: Ljava/io/BufferedWriter;
+          methods: [write]
+          sink_arguments: [0]
+        - class: Ljava/io/FileWriter;
+          methods: [write]
+          sink_arguments: [0]
+        - class: Ljava/io/RandomAccessFile;
+          methods: [write, writeBytes]
+          sink_arguments: [0]
         - class: Ljava/net/Socket;
           methods: [getOutputStream]
         - class: Lokhttp3/Call;
           methods: [execute, enqueue]
         - class: Lokhttp3/RequestBody;
           methods: [create]
+          sink_arguments_by_descriptor:
+            "(Lokhttp3/MediaType;Ljava/lang/String;)Lokhttp3/RequestBody;": [1]
+            "(Lokhttp3/MediaType;[B)Lokhttp3/RequestBody;": [1]
+            "(Lokhttp3/MediaType;Lokio/ByteString;)Lokhttp3/RequestBody;": [1]
     supporting_indicators:
       strings:
         - "http://"
