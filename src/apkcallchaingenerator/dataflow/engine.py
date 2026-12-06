@@ -22,7 +22,11 @@ _COLLECTION_OWNERS = (
     "Ljava/util/Map;", "Ljava/util/HashMap;", "Ljava/util/LinkedHashMap;",
     "Ljava/util/List;", "Ljava/util/ArrayList;", "Ljava/util/LinkedList;",
     "Ljava/util/Collection;", "Ljava/util/Set;", "Ljava/util/HashSet;",
-    "Ljava/util/Vector;", "Ljava/util/concurrent/",
+    "Ljava/util/Vector;", "Ljava/util/Hashtable;", "Ljava/util/TreeMap;",
+    "Ljava/util/TreeSet;", "Ljava/util/LinkedHashSet;", "Ljava/util/ArrayDeque;",
+    "Ljava/util/concurrent/ConcurrentHashMap;", "Ljava/util/concurrent/CopyOnWriteArrayList;",
+    "Landroid/util/ArrayMap;", "Landroid/util/SparseArray;",
+    "Landroid/util/LongSparseArray;", "Landroid/util/SparseBooleanArray;",
 )
 _FIELD_RE = re.compile(r"^(L[^;]+;)->([^:]+):(.+)$")
 
