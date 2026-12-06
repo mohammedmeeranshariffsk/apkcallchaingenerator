@@ -4,8 +4,15 @@ from apkcallchaingenerator.dataflow.cfg import ControlFlowGraph, build_control_f
 from apkcallchaingenerator.dataflow.evidence import (
     DataFlowEvidence,
     EvidenceLocation,
+    EvidenceSnippet,
     EvidenceStep,
     FlowRelation,
+    extract_relevant_instructions,
+)
+from apkcallchaingenerator.dataflow.engine import (
+    SinkFlow,
+    SourceToSinkResult,
+    analyze_source_to_sink,
 )
 from apkcallchaingenerator.dataflow.heap import (
     CollectionLocation,
@@ -28,13 +35,18 @@ __all__ = [
     "ControlFlowGraph",
     "DataFlowEvidence",
     "EvidenceLocation",
+    "EvidenceSnippet",
     "EvidenceStep",
     "FieldLocation",
     "FlowRelation",
     "HeapTaint",
     "RegisterTaintResult",
     "RegisterTaintStep",
+    "SinkFlow",
+    "SourceToSinkResult",
     "analyze_register_taint",
+    "analyze_source_to_sink",
     "build_control_flow_graph",
+    "extract_relevant_instructions",
     "map_invocation_arguments",
 ]
