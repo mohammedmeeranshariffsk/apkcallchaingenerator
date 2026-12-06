@@ -41,7 +41,17 @@ class HeapTaint:
         previous = set(self.field_origins.get(location, set()))
         self.fields[location] = old or tainted
         self.field_origins.setdefault(location, set()).update(origins)
-        return self.fields[location] != old or self.field_origins[location] != previous
+        changed = self.fields[location] != old or self.field_origins[location] != previous
+        if location.receiver is not None:
+            # Conservative class/field summary preserves possible aliases across methods.
+            summary = FieldLocation(location.owner, location.name, location.descriptor)
+            summary_old = self.fields.get(summary, False)
+            summary_origins = set(self.field_origins.get(summary, set()))
+            self.fields[summary] = summary_old or tainted
+            self.field_origins.setdefault(summary, set()).update(origins)
+            changed = changed or self.fields[summary] != summary_old
+            changed = changed or self.field_origins[summary] != summary_origins
+        return changed
 
     def read_field(self, location: FieldLocation) -> bool:
         return bool(self.read_field_origins(location)) or self.fields.get(location, False)
