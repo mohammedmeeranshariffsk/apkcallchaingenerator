@@ -57,7 +57,7 @@ def test_rejects_non_apk_input(tmp_path):
     text_file = tmp_path / "sample.txt"
     text_file.write_text("not an apk", encoding="utf-8")
 
-    with pytest.raises(ApkDecompilationError, match="\.apk extension"):
+    with pytest.raises(ApkDecompilationError, match=r"\.apk extension"):
         decompile_apk(text_file, paths, output)
 
 
