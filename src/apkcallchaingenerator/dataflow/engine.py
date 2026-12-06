@@ -379,11 +379,23 @@ def _analyze_method(method, entry_taint, return_summaries, definitions, behaviou
         elif op.startswith("aput") and len(operands) >= 2:
             value, array = operands[0].strip(), operands[1].strip()
             if state.get(value):
-                heap.store_collection(array, True, origins=state.get(value, frozenset()))
+                origins = state.get(value, frozenset())
+                heap.store_collection(array, True, origins=origins)
+                step_id = f"{method.smali_file}:{item.line_number}:array-store"
+                result.steps[step_id] = _step(
+                    method, item, step_id, FlowRelation.ARRAY_STORE,
+                    "Tainted value stored in an array element", origins, (value, array),
+                )
         elif op.startswith("aget") and len(operands) >= 2:
             destination, array = operands[0].strip(), operands[1].strip()
             if heap.load_collection(array):
-                next_state[destination] = heap.load_collection_origins(array) or state.get(array, frozenset()) or frozenset({"heap:array"})
+                origins = heap.load_collection_origins(array) or state.get(array, frozenset()) or frozenset({"heap:array"})
+                step_id = f"{method.smali_file}:{item.line_number}:array-load"
+                result.steps[step_id] = _step(
+                    method, item, step_id, FlowRelation.ARRAY_LOAD,
+                    "Tainted value loaded from an array element", origins, (destination, array),
+                )
+                next_state[destination] = origins
             else:
                 next_state.pop(destination, None)
 
