@@ -21,6 +21,7 @@ from apkcallchaingenerator.dataflow.heap import (
 )
 from apkcallchaingenerator.dataflow.interprocedural import (
     ArgumentRegisterBinding,
+    canonicalize_register,
     map_invocation_arguments,
 )
 from apkcallchaingenerator.dataflow.registers import (
@@ -47,6 +48,7 @@ __all__ = [
     "analyze_register_taint",
     "analyze_source_to_sink",
     "build_control_flow_graph",
+    "canonicalize_register",
     "extract_relevant_instructions",
     "map_invocation_arguments",
 ]
