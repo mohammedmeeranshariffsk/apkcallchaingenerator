@@ -1,0 +1,372 @@
+"""Catalogue-driven interprocedural may-taint analysis over parsed Smali."""
+from __future__ import annotations
+
+from collections import defaultdict, deque
+from dataclasses import dataclass, field
+from typing import Iterable, Mapping
+import re
+
+from apkcallchaingenerator.catalogue.loader import ApiIndicator, Behaviour
+from apkcallchaingenerator.dataflow.cfg import build_control_flow_graph
+from apkcallchaingenerator.dataflow.evidence import DataFlowEvidence, EvidenceStep, FlowRelation, location_for
+from apkcallchaingenerator.dataflow.heap import FieldLocation, HeapTaint
+from apkcallchaingenerator.dataflow.interprocedural import map_invocation_arguments
+from apkcallchaingenerator.smali.parser import Invocation, MethodDefinition, MethodReference, SmaliInstruction
+
+_MOVE_RESULTS = {"move-result", "move-result-object", "move-result-wide"}
+_COLLECTION_PUT = {"put", "putAll", "add", "addAll", "set", "append"}
+_COLLECTION_GET = {"get", "getOrDefault", "getAt", "elementAt"}
+_FIELD_RE = re.compile(r"^(L[^;]+;)->([^:]+):(.+)$")
+
+
+@dataclass(frozen=True)
+class SinkFlow:
+    behaviour: str
+    source_step_id: str
+    sink_step_id: str
+    evidence: DataFlowEvidence
+    classification: str = "data_flow_supported"
+
+
+@dataclass(frozen=True)
+class SourceToSinkResult:
+    behaviour: str
+    flows: tuple[SinkFlow, ...]
+    source_count: int
+    sink_count: int
+    unresolved_calls: tuple[str, ...]
+    iterations: int
+    limitations: tuple[str, ...] = (
+        "May-taint indicates possible static propagation, not runtime execution.",
+        "Reflection, JNI/native code, callbacks, and implicit platform flows are unresolved.",
+        "Exception-handler and switch-payload edges depend on parser metadata.",
+        "Heap identity is a conservative receiver-token abstraction, not points-to analysis.",
+    )
+
+
+@dataclass
+class _MethodState:
+    returned: frozenset[str] = frozenset()
+    steps: dict[str, EvidenceStep] = field(default_factory=dict)
+    sink_sources: dict[str, tuple[EvidenceStep, frozenset[str]]] = field(default_factory=dict)
+    callee_inputs: dict[MethodReference, set[str]] = field(default_factory=dict)
+    unresolved: set[str] = field(default_factory=set)
+
+
+def _api_match(indicators: Iterable[ApiIndicator], invocation: Invocation) -> ApiIndicator | None:
+    return next((api for api in indicators
+                 if api.class_descriptor == invocation.target.class_descriptor
+                 and invocation.target.name in api.methods), None)
+
+
+def _field_location(operand: str, receiver: str | None) -> FieldLocation | None:
+    match = _FIELD_RE.match(operand.strip())
+    if not match:
+        return None
+    owner, name, descriptor = match.groups()
+    return FieldLocation(owner, name, descriptor, receiver)
+
+
+def _step(method, instruction, step_id, relation, description, inputs=(), registers=()):
+    return EvidenceStep(
+        step_id=step_id,
+        relation=relation,
+        location=location_for(method, instruction.line_number, tuple(registers)),
+        description=description,
+        input_step_ids=tuple(sorted(set(inputs))),
+        certainty="may",
+    )
+
+
+def _merge(states):
+    merged = defaultdict(set)
+    for state in states:
+        for register, origins in state.items():
+            merged[register].update(origins)
+    return {register: frozenset(origins) for register, origins in merged.items() if origins}
+
+
+def _analyze_method(method, entry_taint, return_summaries, definitions, behaviour, heap):
+    instructions = method.instructions
+    invocations = {item.line_number: item for item in method.invocations}
+    cfg = build_control_flow_graph(instructions)
+    result = _MethodState()
+    if cfg.entry is None:
+        return result
+
+    incoming = {index: {} for index in cfg.reachable}
+    outgoing = {index: {} for index in cfg.reachable}
+    work = deque(sorted(cfg.reachable))
+    queued = set(cfg.reachable)
+    tainted_returns = {}
+
+    while work:
+        index = work.popleft()
+        queued.discard(index)
+        state = _merge(outgoing[p] for p in cfg.predecessors[index]) if index != cfg.entry else {}
+        if index == cfg.entry and entry_taint:
+            entry = {reg: frozenset({"entry:" + method.method.name}) for reg in entry_taint}
+            state = _merge((state, entry))
+        incoming[index] = state
+        item = instructions[index]
+        op, operands = item.opcode, item.operands
+        next_state = dict(state)
+        invocation = invocations.get(item.line_number)
+
+        if invocation is not None:
+            target = invocation.target
+            regs = invocation.registers
+            from apkcallchaingenerator.dataflow.interprocedural import _expand_invocation_registers
+            regs = _expand_invocation_registers(regs)
+            static = invocation.opcode.startswith("invoke-static")
+            args = regs if static else regs[1:]
+            receiver = None if static or not regs else regs[0]
+            origins_by_arg = [state.get(reg, frozenset()) for reg in args]
+            all_origins = frozenset().union(*origins_by_arg) if origins_by_arg else frozenset()
+
+            source = _api_match(behaviour.sources.apis, invocation)
+            transform = _api_match(behaviour.transformations.apis, invocation)
+            sink = _api_match(behaviour.sinks.apis, invocation)
+
+            if source and source.return_tainted:
+                source_id = f"{method.smali_file}:{item.line_number}:source"
+                result.steps[source_id] = _step(
+                    method, item, source_id, FlowRelation.SOURCE,
+                    f"Configured source API {target.class_descriptor}->{target.name}",
+                    registers=regs,
+                )
+                tainted_returns[item.line_number] = frozenset({source_id})
+
+            if transform and transform.return_tainted and all_origins:
+                step_id = f"{method.smali_file}:{item.line_number}:transform"
+                result.steps[step_id] = _step(
+                    method, item, step_id, FlowRelation.TRANSFORMATION,
+                    f"Configured transformation {target.class_descriptor}->{target.name}",
+                    all_origins, regs,
+                )
+                tainted_returns[item.line_number] = all_origins | {step_id}
+
+            if target.name in _COLLECTION_PUT and receiver and all_origins:
+                heap.store_collection(receiver, True)
+                step_id = f"{method.smali_file}:{item.line_number}:collection-store"
+                result.steps[step_id] = _step(
+                    method, item, step_id, FlowRelation.COLLECTION_STORE,
+                    "Tainted value stored in a collection receiver", all_origins, regs,
+                )
+            elif target.name in _COLLECTION_GET and receiver and heap.load_collection(receiver):
+                step_id = f"{method.smali_file}:{item.line_number}:collection-load"
+                result.steps[step_id] = _step(
+                    method, item, step_id, FlowRelation.COLLECTION_LOAD,
+                    "Value loaded from a collection containing tainted data", registers=regs,
+                )
+                tainted_returns[item.line_number] = frozenset({step_id}) | all_origins
+
+            if sink and sink.sink_arguments:
+                sink_origins = set()
+                sink_registers = []
+                for arg_index in sink.sink_arguments:
+                    if 0 <= arg_index < len(args):
+                        sink_registers.append(args[arg_index])
+                        sink_origins.update(state.get(args[arg_index], ()))
+                if sink_origins:
+                    sink_id = f"{method.smali_file}:{item.line_number}:sink"
+                    sink_step = _step(
+                        method, item, sink_id, FlowRelation.SINK,
+                        f"Configured sink argument(s) of {target.class_descriptor}->{target.name}",
+                        sink_origins, sink_registers,
+                    )
+                    result.sink_sources[sink_id] = (sink_step, frozenset(sink_origins))
+                    result.steps[sink_id] = sink_step
+
+            callee = definitions.get(target)
+            if callee is not None:
+                try:
+                    for binding in map_invocation_arguments(invocation, callee):
+                        if binding.is_receiver:
+                            continue
+                        bound_origins = frozenset().union(*(
+                            state.get(register, frozenset()) for register in binding.caller_registers
+                        ))
+                        if bound_origins:
+                            result.callee_inputs.setdefault(target, set()).update(binding.callee_registers)
+                            step_id = f"{method.smali_file}:{item.line_number}:arg:{binding.parameter_index}"
+                            result.steps[step_id] = _step(
+                                method, item, step_id, FlowRelation.ARGUMENT,
+                                f"Tainted value passed to parameter {binding.parameter_index}",
+                                bound_origins, binding.caller_registers,
+                            )
+                        if return_summaries.get(target, False):
+                            tainted_returns[item.line_number] = bound_origins or frozenset(
+                                {"return:" + target.name}
+                            )
+                except ValueError:
+                    result.unresolved.add(f"{method.method.name}@{item.line_number}: argument mapping failed for {target}")
+            elif all_origins and target not in definitions:
+                result.unresolved.add(f"{method.method.name}@{item.line_number}: external call {target}")
+
+            if receiver and target.name in {"append", "insert", "add", "put"} and all_origins:
+                next_state[receiver] = next_state.get(receiver, frozenset()) | all_origins
+
+        elif op in _MOVE_RESULTS and operands:
+            destination = operands[0].strip()
+            previous = next((instructions[p] for p in cfg.predecessors[index]
+                             if instructions[p].opcode.startswith("invoke-")), None)
+            if previous is None:
+                previous = next((x for x in reversed(instructions[:index])
+                                 if x.opcode.startswith("invoke-")), None)
+            origins = tainted_returns.get(previous.line_number, frozenset()) if previous else frozenset()
+            if origins:
+                step_id = f"{method.smali_file}:{item.line_number}:move-result"
+                result.steps[step_id] = _step(
+                    method, item, step_id, FlowRelation.REGISTER_COPY,
+                    "Tainted invocation result assigned to a register", origins, (destination,),
+                )
+                next_state[destination] = origins
+            else:
+                next_state.pop(destination, None)
+
+        elif op.startswith("move") and len(operands) >= 2:
+            destination, source = operands[0].strip(), operands[1].strip()
+            if source in state:
+                next_state[destination] = state[source]
+                step_id = f"{method.smali_file}:{item.line_number}:move"
+                result.steps[step_id] = _step(
+                    method, item, step_id, FlowRelation.REGISTER_COPY,
+                    "Taint copied between registers", state[source], (source, destination),
+                )
+            else:
+                next_state.pop(destination, None)
+
+        elif op.startswith(("iget", "sget")) and operands:
+            destination = operands[0].strip()
+            receiver = operands[1].strip() if op.startswith("iget") and len(operands) > 1 else None
+            location = _field_location(operands[-1], receiver)
+            if location and heap.read_field(location):
+                step_id = f"{method.smali_file}:{item.line_number}:field-read"
+                result.steps[step_id] = _step(
+                    method, item, step_id, FlowRelation.FIELD_READ,
+                    "Tainted value loaded from a field", registers=(destination,),
+                )
+                next_state[destination] = frozenset({step_id})
+            else:
+                next_state.pop(destination, None)
+
+        elif op.startswith(("iput", "sput")) and len(operands) >= 2:
+            value = operands[0].strip()
+            receiver = operands[1].strip() if op.startswith("iput") else None
+            location = _field_location(operands[-1], receiver)
+            if location:
+                origins = state.get(value, frozenset())
+                heap.write_field(location, bool(origins))
+                if origins:
+                    step_id = f"{method.smali_file}:{item.line_number}:field-write"
+                    result.steps[step_id] = _step(
+                        method, item, step_id, FlowRelation.FIELD_WRITE,
+                        "Tainted value written to a field", origins, (value,),
+                    )
+
+        elif op.startswith("aput") and len(operands) >= 2:
+            value, array = operands[0].strip(), operands[1].strip()
+            if state.get(value):
+                heap.store_collection(array, True)
+        elif op.startswith("aget") and len(operands) >= 2:
+            destination, array = operands[0].strip(), operands[1].strip()
+            if heap.load_collection(array):
+                next_state[destination] = state.get(array, frozenset()) or frozenset({"heap:array"})
+            else:
+                next_state.pop(destination, None)
+
+        elif op.startswith("return") and operands:
+            register = operands[0].strip()
+            if register in state:
+                result.returned = result.returned | state[register]
+
+        elif op == "check-cast" and operands:
+            register = operands[0].strip()
+            if register in state:
+                next_state[register] = state[register]
+        elif op.startswith(("add-", "sub-", "mul-", "div-", "rem-", "and-", "or-", "xor-")) and operands:
+            destination = operands[0].strip()
+            origins = frozenset().union(*(state.get(x.strip(), frozenset()) for x in operands[1:]))
+            if origins:
+                next_state[destination] = origins
+            else:
+                next_state.pop(destination, None)
+        elif op.startswith(("const", "new-instance", "new-array")) and operands:
+            next_state.pop(operands[0].strip(), None)
+
+        if next_state != outgoing[index]:
+            outgoing[index] = next_state
+            for successor in cfg.successors[index] & cfg.reachable:
+                if successor not in queued:
+                    work.append(successor)
+                    queued.add(successor)
+
+    return result
+
+
+def analyze_source_to_sink(methods: Iterable[MethodDefinition], behaviour: Behaviour,
+                           *, max_iterations: int = 50) -> SourceToSinkResult:
+    """Compute a bounded fixed point over method parameters, returns, and heap."""
+    definitions = {method.method: method for method in methods}
+    entry_taints = defaultdict(set)
+    return_summaries = defaultdict(bool)
+    heap = HeapTaint()
+    states = {}
+    unresolved = set()
+    changed = True
+    iteration = 0
+
+    while changed and iteration < max_iterations:
+        changed = False
+        iteration += 1
+        for reference, method in definitions.items():
+            state = _analyze_method(method, entry_taints[reference], return_summaries,
+                                    definitions, behaviour, heap)
+            old = states.get(reference)
+            if state.returned and not return_summaries[reference]:
+                return_summaries[reference] = True
+                changed = True
+            for callee, registers in state.callee_inputs.items():
+                before = len(entry_taints[callee])
+                entry_taints[callee].update(registers)
+                if len(entry_taints[callee]) != before:
+                    changed = True
+            states[reference] = state
+            unresolved.update(state.unresolved)
+
+    source_steps = {
+        step_id: step
+        for state in states.values()
+        for step_id, step in state.steps.items()
+        if step.relation == FlowRelation.SOURCE
+    }
+    flows = []
+    for state in states.values():
+        for sink_id, (sink_step, origins) in state.sink_sources.items():
+            for origin in origins:
+                source = source_steps.get(origin)
+                if source is None:
+                    continue
+                trace = [source]
+                trace.extend(step for other in states.values()
+                             for step in other.steps.values()
+                             if origin in step.input_step_ids)
+                trace.append(sink_step)
+                evidence = DataFlowEvidence(
+                    behaviour=behaviour.key,
+                    source=source,
+                    sink=sink_step,
+                    steps=tuple({step.step_id: step for step in trace}.values()),
+                )
+                flows.append(SinkFlow(behaviour.key, origin, sink_id, evidence))
+
+    unique = {(flow.source_step_id, flow.sink_step_id): flow for flow in flows}
+    return SourceToSinkResult(
+        behaviour=behaviour.key,
+        flows=tuple(unique[key] for key in sorted(unique)),
+        source_count=len(source_steps),
+        sink_count=sum(len(state.sink_sources) for state in states.values()),
+        unresolved_calls=tuple(sorted(unresolved)),
+        iterations=iteration,
+    )
