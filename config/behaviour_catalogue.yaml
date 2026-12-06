@@ -32,8 +32,6 @@ behaviours:
         - class: Landroid/database/Cursor;
           methods: [getString]
           return_tainted: true
-
-      apis:
         - class: Landroid/util/Base64;
           methods: [encode, encodeToString, decode, decodeToString]
           return_tainted: true
