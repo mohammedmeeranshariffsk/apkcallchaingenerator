@@ -57,7 +57,7 @@ def group_and_rank_candidate_paths(
     Group identity is the method route plus source and sink caller methods.
     Different API callsites on the same route remain available in each group.
     Transformations and supporting indicators count only inside route methods.
-    No taint-flow claim is made by this ranking.
+    Exact source-to-sink evidence receives a separate, explicit ranking bonus.
     """
     grouped: dict[tuple, list[CandidateCallPath]] = {}
     for path in paths:
