@@ -1,7 +1,7 @@
-""""Group and rank call-graph candidates before expensive downstream analysis.
+"""Group and rank call-graph candidates for downstream evidence review.
 
-Scores reflect static indicator correlation only. They do not represent data-flow
-confidence or prove that SMS content reaches a network sink.
+Scores prioritize routes using static indicator correlation only. They do not
+establish that a behaviour occurs or that a route executes at runtime.
 """
 
 from __future__ import annotations
@@ -53,7 +53,7 @@ def group_and_rank_candidate_paths(
     Group identity is the method route plus source and sink caller methods.
     Different API callsites on the same route remain available in each group.
     Transformations and supporting indicators count only inside route methods.
-    No taint-flow claim is made by this ranking.
+    The score is a triage heuristic; downstream review must inspect method evidence.
     """
     grouped: dict[tuple, list[CandidateCallPath]] = {}
     for path in paths:
