@@ -7,16 +7,16 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 
-_CLASS_RE = re.compile(r"^\\s*\\.class\\s+(?:[\\w-]+\\s+)*(L[^;]+;)\\s*$")
+_CLASS_RE = re.compile(r"^\s*\.class\s+(?:[\w-]+\s+)*(L[^;]+;)\s*$")
 _METHOD_RE = re.compile(
-    r"^\\s*\\.method\\s+(?P<flags>.*?)\\s+(?P<name>[^\\s(]+)(?P<descriptor>\\(.*\\).+)\\s*$"
+    r"^\s*\.method\s+(?P<flags>.*?)\s+(?P<name>[^\s(]+)(?P<descriptor>\(.*\).+)\s*$"
 )
 _INVOKE_RE = re.compile(
-    r"^\\s*(?P<opcode>invoke-[\\w/-]+)\\s+\\{(?P<registers>[^}]*)\\},\\s*"
-    r"(?P<owner>L[^;]+;)->(?P<name>[^\\s(]+)(?P<descriptor>\\(.*\\).+)\\s*$"
+    r"^\s*(?P<opcode>invoke-[\w/-]+)\s+\{(?P<registers>[^}]*)\},\s*"
+    r"(?P<owner>L[^;]+;)->(?P<name>[^\s(]+)(?P<descriptor>\(.*\).+)\s*$"
 )
 _INSTRUCTION_RE = re.compile(
-    r"^\\s*(?P<opcode>[a-z][\\w/-]*)\\s+(?P<operands>[^#]+?)\\s*(?:#.*)?$"
+    r"^\s*(?P<opcode>[a-z][\w/-]*)\s+(?P<operands>[^#]+?)\s*(?:#.*)?$"
 )
 
 
