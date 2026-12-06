@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "apkcallchaingenerator"
 version = "0.1.0"
-description = "Static Android behaviour analysis and call-chain generation from Smali."
+description = "Catalogue-driven Android APK call-chain analysis from Smali."
 requires-python = ">=3.10"
 dependencies = [
     "PyYAML>=6.0",
