@@ -67,5 +67,5 @@ def validate_tool_paths(paths: ToolPaths) -> None:
         if not path.is_file()
     ]
     if missing:
-        details = "\\n".join(missing)
-        raise ToolConfigError(f"Configured Android tool file(s) not found:\\n{details}")
+        details = "\n".join(missing)
+        raise ToolConfigError(f"Configured Android tool file(s) not found:\n{details}")
