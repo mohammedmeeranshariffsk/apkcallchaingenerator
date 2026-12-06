@@ -157,7 +157,7 @@ def parse_smali_file(path: str | Path, relative_to: str | Path | None = None) ->
                 SmaliInstruction(opcode="label", operands=(stripped,), line_number=line_number)
             )
             continue
-        register_match = re.match(r"^\\.(locals|registers)\\s+(\\d+)$", stripped)
+        register_match = re.match(r"^\.(locals|registers)\s+(\d+)$", stripped)
         if register_match:
             count = int(register_match.group(2))
             if register_match.group(1) == "registers":
