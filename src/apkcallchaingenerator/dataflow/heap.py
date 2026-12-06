@@ -48,7 +48,12 @@ class HeapTaint:
         return changed
 
     def read_field(self, location: FieldLocation) -> bool:
-        return bool(self.read_field_origins(location)) or self.fields.get(location, False)
+        return bool(self.read_field_origins(location)) or (
+            self.fields.get(location, False)
+            or (location.receiver is not None and self.fields.get(
+                FieldLocation(location.owner, location.name, location.descriptor), False
+            ))
+        )
 
     def read_field_origins(self, location: FieldLocation) -> frozenset[str]:
         origins = set(self.field_origins.get(location, set()))
@@ -60,18 +65,20 @@ class HeapTaint:
     def store_collection(
         self, container: str, tainted: bool, slot: str = "*", origins=()
     ) -> bool:
-        """Store taint in a collection slot; unknown slots join at '*'.
-        
-        A tainted key or value can conservatively taint the collection's
-        aggregate summary. The caller decides which operands are relevant.
+        """Join precise-slot and container-summary taint.
+
+        Slot precision is retained for diagnostics, while the aggregate
+        summary conservatively covers unknown keys, aliases, and lookups.
         """
-        location = CollectionLocation(container, slot)
-        old = self.collections.get(location, False)
-        previous = set(self.collection_origins.get(location, set()))
-        new = old or tainted
-        self.collections[location] = new
-        self.collection_origins.setdefault(location, set()).update(origins)
-        changed = new != old or self.collection_origins[location] != previous
+        locations = {CollectionLocation(container, slot), CollectionLocation(container, "*")}
+        changed = False
+        for location in locations:
+            old = self.collections.get(location, False)
+            previous = set(self.collection_origins.get(location, set()))
+            self.collections[location] = old or tainted
+            self.collection_origins.setdefault(location, set()).update(origins)
+            if self.collections[location] != old or self.collection_origins[location] != previous:
+                changed = True
         if changed:
             self.revision += 1
         return changed
