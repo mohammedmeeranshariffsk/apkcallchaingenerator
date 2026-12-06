@@ -157,3 +157,37 @@ def test_transformations_propagate_taint_only_from_tainted_arguments():
     assert len(result.flows) == 1
     assert any(step.relation.value == "transformation"
                for step in result.flows[0].evidence.steps)
+
+
+def test_collection_put_and_get_preserve_taint_within_container():
+    cursor_get = MethodReference(
+        "Landroid/database/Cursor;", "getString", "(I)Ljava/lang/String;"
+    )
+    map_put = MethodReference("Ljava/util/HashMap;", "put", "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;")
+    map_get = MethodReference("Ljava/util/HashMap;", "get", "(Ljava/lang/Object;)Ljava/lang/Object;")
+    output_write = MethodReference("Ljava/io/OutputStream;", "write", "([B)V")
+    caller = method(
+        "Lexample/Entry;", "run", "()V", ("public", "static"),
+        [
+            instruction("invoke-interface", "v0", "v1", line=10),
+            instruction("move-result-object", "v2", line=11),
+            instruction("invoke-virtual", "v3", "v4", "v2", line=12),
+            instruction("invoke-virtual", "v3", "v4", line=13),
+            instruction("move-result-object", "v5", line=14),
+            instruction("invoke-virtual", "v6", "v5", line=15),
+            instruction("return-void", line=16),
+        ],
+        [
+            Invocation("invoke-interface", cursor_get, ("v0", "v1"), 10),
+            Invocation("invoke-virtual", map_put, ("v3", "v4", "v2"), 12),
+            Invocation("invoke-virtual", map_get, ("v3", "v4"), 13),
+            Invocation("invoke-virtual", output_write, ("v6", "v5"), 15),
+        ],
+    )
+
+    result = analyze_source_to_sink((caller,), behaviour())
+
+    assert len(result.flows) == 1
+    relations = {step.relation.value for step in result.flows[0].evidence.steps}
+    assert "collection_store" in relations
+    assert "collection_load" in relations
