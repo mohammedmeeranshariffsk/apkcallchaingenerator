@@ -10,7 +10,9 @@ from apkcallchaingenerator.catalogue.loader import ApiIndicator, Behaviour
 from apkcallchaingenerator.dataflow.cfg import build_control_flow_graph
 from apkcallchaingenerator.dataflow.evidence import DataFlowEvidence, EvidenceStep, FlowRelation, location_for
 from apkcallchaingenerator.dataflow.heap import FieldLocation, HeapTaint
-from apkcallchaingenerator.dataflow.interprocedural import map_invocation_arguments
+from apkcallchaingenerator.dataflow.interprocedural import (
+    canonicalize_register, map_invocation_arguments,
+)
 from apkcallchaingenerator.smali.parser import Invocation, MethodDefinition, MethodReference, SmaliInstruction
 
 _MOVE_RESULTS = {"move-result", "move-result-object", "move-result-wide"}
@@ -98,6 +100,11 @@ def _merge(states):
 
 def _analyze_method(method, entry_taint, return_summaries, definitions, behaviour, heap):
     instructions = method.instructions
+
+    def canonical(register):
+        return canonicalize_register(register, method)
+
+    entry_taint = {canonical(register): origins for register, origins in entry_taint.items()}
     invocations = {item.line_number: item for item in method.invocations}
     label_indexes = {
         item.operands[0]: index
@@ -140,7 +147,11 @@ def _analyze_method(method, entry_taint, return_summaries, definitions, behaviou
             state = _merge((state, entry))
         incoming[index] = state
         item = instructions[index]
-        op, operands = item.opcode, item.operands
+        op = item.opcode
+        operands = tuple(
+            canonical(value.strip()) if re.match(r"^[vp]\\d+$", value.strip()) else value.strip()
+            for value in item.operands
+        )
         next_state = dict(state)
         invocation = invocations.get(item.line_number)
 
@@ -148,7 +159,7 @@ def _analyze_method(method, entry_taint, return_summaries, definitions, behaviou
             target = invocation.target
             regs = invocation.registers
             from apkcallchaingenerator.dataflow.interprocedural import _expand_invocation_registers
-            regs = _expand_invocation_registers(regs)
+            regs = tuple(canonical(register) for register in _expand_invocation_registers(regs))
             static = invocation.opcode.startswith("invoke-static")
             args = regs if static else regs[1:]
             receiver = None if static or not regs else regs[0]
@@ -227,12 +238,12 @@ def _analyze_method(method, entry_taint, return_summaries, definitions, behaviou
                         if binding.is_receiver:
                             continue
                         bound_origins = frozenset().union(*(
-                            state.get(register, frozenset()) for register in binding.caller_registers
+                            state.get(canonical(register), frozenset()) for register in binding.caller_registers
                         ))
                         if bound_origins:
                             callee_map = result.callee_inputs.setdefault(target, {})
                             for callee_register in binding.callee_registers:
-                                callee_map.setdefault(callee_register, set()).update(bound_origins)
+                                callee_map.setdefault(canonicalize_register(callee_register, callee), set()).update(bound_origins)
                             step_id = f"{method.smali_file}:{item.line_number}:arg:{binding.parameter_index}"
                             result.steps[step_id] = _step(
                                 method, item, step_id, FlowRelation.ARGUMENT,
