@@ -61,10 +61,10 @@ def test_parses_methods_and_preserves_invocation_owner_and_location(tmp_path: Pa
 def test_parses_class_declaration_without_access_flags(tmp_path: Path):
     source = tmp_path / "NoFlags.smali"
     source.write_text(
-        ".class Lexample/NoFlags;\\n"
-        ".super Ljava/lang/Object;\\n"
-        ".method public run()V\\n"
-        ".end method\\n",
+        ".class Lexample/NoFlags;\n"
+        ".super Ljava/lang/Object;\n"
+        ".method public run()V\n"
+        ".end method\n",
         encoding="utf-8",
     )
 
