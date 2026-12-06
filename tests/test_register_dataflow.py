@@ -140,3 +140,24 @@ def test_string_builder_append_of_untainted_value_does_not_taint_builder(tmp_pat
     result = analyze_register_taint(method, set())
 
     assert result.tainted_registers == frozenset()
+
+
+
+def test_taint_survives_conditional_branch_join_when_other_branch_overwrites(tmp_path: Path):
+    method = _method(
+        tmp_path,
+        "    invoke-virtual {v0}, Landroid/database/Cursor;->getString(I)Ljava/lang/String;\n"
+        "    move-result-object v1\n"
+        "    if-eqz v1, :cond_fallback\n"
+        "    goto :join\n"
+        "    :cond_fallback\n"
+        "    const-string v1, \\"fallback\\"\n"
+        "    :join\n"
+        "    invoke-static {v1}, Lexample/Sink;->send(Ljava/lang/String;)V\n"
+        "    return-void",
+    )
+
+    result = analyze_register_taint(method, {5})
+
+    assert "v1" in result.tainted_registers
+    assert any(step.reason == "source_return_value" for step in result.steps)
