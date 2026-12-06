@@ -1,8 +1,8 @@
 # External Android analysis tool locations.
 # Update these paths if the tools are installed elsewhere.
 
-apktool_jar: 'C:\\Users\\meera\\Desktop\\apktool.jar'
-jadx_cli: 'C:\\Users\\meera\\Documents\\jadx-1.5.5\\bin\\jadx.bat'
+apktool_jar: 'C:\Users\meera\Desktop\apktool.jar'
+jadx_cli: 'C:\Users\meera\Documents\jadx-1.5.5\bin\jadx.bat'
 
 # The APK file path is intentionally not stored here.
 # The application will request the APK path when it runs.
