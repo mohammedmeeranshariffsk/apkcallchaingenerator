@@ -15,6 +15,9 @@ dependencies = [
 dev = [
     "pytest>=8.0",
 ]
+llm = [
+    "google-genai>=1.0",
+]
 
 [tool.setuptools.packages.find]
 where = ["src"]
