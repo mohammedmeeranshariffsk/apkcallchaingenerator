@@ -416,6 +416,8 @@ def _analyze_method(method, entry_taint, return_summaries, definitions, behaviou
 def analyze_source_to_sink(methods: Iterable[MethodDefinition], behaviour: Behaviour,
                            *, max_iterations: int = 50) -> SourceToSinkResult:
     """Compute a bounded fixed point over method parameters, returns, and heap."""
+    if max_iterations < 1:
+        raise ValueError("max_iterations must be at least 1")
     definitions = {method.method: method for method in methods}
     entry_taints = defaultdict(dict)
     return_summaries = defaultdict(set)
