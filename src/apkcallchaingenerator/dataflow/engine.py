@@ -16,6 +16,12 @@ from apkcallchaingenerator.smali.parser import Invocation, MethodDefinition, Met
 _MOVE_RESULTS = {"move-result", "move-result-object", "move-result-wide"}
 _COLLECTION_PUT = {"put", "putAll", "add", "addAll", "set", "append"}
 _COLLECTION_GET = {"get", "getOrDefault", "getAt", "elementAt"}
+_COLLECTION_OWNERS = (
+    "Ljava/util/Map;", "Ljava/util/HashMap;", "Ljava/util/LinkedHashMap;",
+    "Ljava/util/List;", "Ljava/util/ArrayList;", "Ljava/util/LinkedList;",
+    "Ljava/util/Collection;", "Ljava/util/Set;", "Ljava/util/HashSet;",
+    "Ljava/util/Vector;", "Ljava/util/concurrent/",
+)
 _FIELD_RE = re.compile(r"^(L[^;]+;)->([^:]+):(.+)$")
 
 
@@ -57,6 +63,10 @@ def _api_match(indicators: Iterable[ApiIndicator], invocation: Invocation) -> Ap
     return next((api for api in indicators
                  if api.class_descriptor == invocation.target.class_descriptor
                  and invocation.target.name in api.methods), None)
+
+
+def _is_collection_api(invocation: Invocation) -> bool:
+    return invocation.target.class_descriptor.startswith(_COLLECTION_OWNERS)
 
 
 def _field_location(operand: str, receiver: str | None) -> FieldLocation | None:
@@ -170,14 +180,14 @@ def _analyze_method(method, entry_taint, return_summaries, definitions, behaviou
                 )
                 tainted_returns[item.line_number] = transform_origins | {step_id}
 
-            if target.name in _COLLECTION_PUT and receiver and all_origins:
+            if _is_collection_api(invocation) and target.name in _COLLECTION_PUT and receiver and all_origins:
                 heap.store_collection(receiver, True, origins=all_origins)
                 step_id = f"{method.smali_file}:{item.line_number}:collection-store"
                 result.steps[step_id] = _step(
                     method, item, step_id, FlowRelation.COLLECTION_STORE,
                     "Tainted value stored in a collection receiver", all_origins, regs,
                 )
-            elif target.name in _COLLECTION_GET and receiver and heap.load_collection(receiver):
+            elif _is_collection_api(invocation) and target.name in _COLLECTION_GET and receiver and heap.load_collection(receiver):
                 origins = heap.load_collection_origins(receiver)
                 step_id = f"{method.smali_file}:{item.line_number}:collection-load"
                 result.steps[step_id] = _step(
@@ -222,8 +232,8 @@ def _analyze_method(method, entry_taint, return_summaries, definitions, behaviou
                                 f"Tainted value passed to parameter {binding.parameter_index}",
                                 bound_origins, binding.caller_registers,
                             )
-                        if return_summaries.get(target):
-                            tainted_returns[item.line_number] = frozenset(return_summaries[target])
+                    if return_summaries.get(target):
+                        tainted_returns[item.line_number] = frozenset(return_summaries[target])
                 except ValueError:
                     result.unresolved.add(f"{method.method.name}@{item.line_number}: argument mapping failed for {target}")
             elif all_origins and target not in definitions:
