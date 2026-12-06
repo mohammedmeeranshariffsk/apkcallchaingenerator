@@ -25,13 +25,21 @@ behaviours:
         - class: Landroid/provider/Telephony$Sms;
           methods: [getDefaultSmsPackage]
         - class: Landroid/database/Cursor;
-          methods: [moveToNext, getString, getColumnIndex, getColumnIndexOrThrow]
+          methods: [moveToNext, getColumnIndex, getColumnIndexOrThrow]
+        - class: Landroid/database/Cursor;
+          methods: [getString]
+          return_tainted: true
     transformations:
       apis:
         - class: Landroid/util/Base64;
-          methods: [encode, encodeToString]
+          methods: [encode, encodeToString, decode, decodeToString]
+          return_tainted: true
         - class: Ljavax/crypto/Cipher;
           methods: [doFinal]
+          return_tainted: true
+        - class: Ljava/lang/String;
+          methods: [concat]
+          return_tainted: true
     sinks:
       apis:
         - class: Ljava/net/URLConnection;
@@ -40,6 +48,16 @@ behaviours:
           methods: [getOutputStream, connect]
         - class: Ljava/io/OutputStream;
           methods: [write]
+          sink_arguments: [0]
+        - class: Ljava/io/Writer;
+          methods: [write]
+          sink_arguments: [0]
+        - class: Ljava/io/PrintWriter;
+          methods: [print, println, write]
+          sink_arguments: [0]
+        - class: Ljava/io/FileOutputStream;
+          methods: [write]
+          sink_arguments: [0]
         - class: Ljava/net/Socket;
           methods: [getOutputStream]
         - class: Lokhttp3/Call;
