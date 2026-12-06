@@ -159,14 +159,21 @@ def _analyze_method(method, entry_taint, return_summaries, definitions, behaviou
             transform = _api_match(behaviour.transformations.apis, invocation)
             sink = _api_match(behaviour.sinks.apis, invocation)
 
-            if source and source.return_tainted:
+            if source and (source.return_tainted or source.tainted_arguments):
                 source_id = f"{method.smali_file}:{item.line_number}:source"
+                source_registers = tuple(
+                    args[arg_index] for arg_index in source.tainted_arguments
+                    if 0 <= arg_index < len(args)
+                )
                 result.steps[source_id] = _step(
                     method, item, source_id, FlowRelation.SOURCE,
                     f"Configured source API {target.class_descriptor}->{target.name}",
                     registers=regs,
                 )
-                tainted_returns[item.line_number] = frozenset({source_id})
+                if source.return_tainted:
+                    tainted_returns[item.line_number] = frozenset({source_id})
+                for source_register in source_registers:
+                    next_state[source_register] = next_state.get(source_register, frozenset()) | {source_id}
 
             transform_origins = all_origins | (
                 state.get(receiver, frozenset()) if receiver is not None else frozenset()
@@ -239,11 +246,11 @@ def _analyze_method(method, entry_taint, return_summaries, definitions, behaviou
             elif all_origins and target not in definitions:
                 result.unresolved.add(f"{method.method.name}@{item.line_number}: external call {target}")
 
-            if receiver and target.name in {"append", "insert", "add", "put"} and all_origins:
-                next_state[receiver] = next_state.get(receiver, frozenset()) | all_origins
+            if receiver and transform and transform.mutates_receiver and transform_origins:
+                next_state[receiver] = next_state.get(receiver, frozenset()) | transform_origins
                 return_type = target.descriptor.split(")", 1)[-1]
                 if return_type == target.class_descriptor:
-                    tainted_returns[item.line_number] = all_origins | state.get(receiver, frozenset())
+                    tainted_returns[item.line_number] = transform_origins
 
         elif op in _MOVE_RESULTS and operands:
             destination = operands[0].strip()
