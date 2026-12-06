@@ -13,9 +13,10 @@ Implemented:
 - Candidate call paths between configured source and sink API indicators.
 - Deterministic grouping and heuristic ranking of candidate paths.
 - Bounded Smali evidence extraction for ranked candidate routes, including full method bodies, source/sink API callsites, and internal route calls.
+- Gemini-based candidate evidence evaluation with structured response validation and evidence-reference checking.
 
 Not implemented yet:
-- End-to-end LLM evaluation of candidate chains.
+- Connecting decompilation, catalogue analysis, evidence extraction, and LLM evaluation into the end-to-end CLI.
 - A final behaviour-analysis report.
 
 A call path shows call-graph reachability only. It does **not** prove that data from a source reaches a sink or that the path executes at runtime. Extracted Smali is evidence for review; downstream analysis must distinguish supported, inconclusive, and unsupported interpretations.
@@ -74,6 +75,32 @@ The result contains route-ordered method source, source/sink and supporting API 
 
 The extractor reads method bodies from their parsed source-file locations and rejects paths that escape the decoded Smali root. It does not infer data propagation.
 
+## LLM candidate evaluation
+
+Install the optional Google GenAI dependency:
+
+```cmd
+python -m pip install -e ".[llm]"
+```
+
+Set your Gemini API key in the current Windows CMD session (do not commit the key):
+
+```cmd
+set GEMINI_API_KEY=your-api-key
+```
+
+Use `GeminiCandidateEvaluator` from `apkcallchaingenerator.evaluation` and pass it a `CandidateEvidence` returned by `build_candidate_evidence`:
+
+```python
+from apkcallchaingenerator.evaluation import GeminiCandidateEvaluator, evaluation_to_dict
+
+evaluator = GeminiCandidateEvaluator()
+result = evaluator.evaluate(candidate_evidence)
+print(evaluation_to_dict(result))
+```
+
+The default model is `gemini-2.5-flash`; it can be overridden with the `model` constructor argument. The evaluator requests structured JSON and validates the assessment, confidence range, required fields, and every cited evidence ID. Assessments are `supported`, `inconclusive`, or `not_supported`. A supported assessment means supported by the supplied static evidence, not proof of runtime execution. The evaluator does not send the APK itself, only the bounded method evidence package.
+
 ## Behaviour catalogue
 
 Edit `config/behaviour_catalogue.yaml` to add behaviour-specific:
@@ -104,6 +131,7 @@ src/apkcallchaingenerator/
   decompilation/  # Apktool integration
   smali/           # Smali method and invocation parser
   evidence.py      # Bounded candidate method evidence extraction
+  evaluation.py    # Gemini evaluation and response validation
   behaviour_analysis.py
   callgraph.py
   candidate_ranking.py
