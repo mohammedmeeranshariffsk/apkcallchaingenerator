@@ -99,3 +99,44 @@ def test_constant_assignment_overwrites_a_tainted_register(tmp_path: Path):
     result = analyze_register_taint(method, {5})
 
     assert result.tainted_registers == frozenset()
+
+
+def test_string_builder_append_and_to_string_preserve_source_taint(tmp_path: Path):
+    method = _method(
+        tmp_path,
+        "    invoke-interface {v0, v3}, Landroid/database/Cursor;->getString(I)Ljava/lang/String;\n"
+        "    move-result-object v1\n"
+        "    new-instance v2, Ljava/lang/StringBuilder;\n"
+        "    invoke-direct {v2}, Ljava/lang/StringBuilder;-><init>()V\n"
+        "    invoke-virtual {v2, v1}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;\n"
+        "    move-result-object v2\n"
+        "    invoke-virtual {v2}, Ljava/lang/StringBuilder;->toString()Ljava/lang/String;\n"
+        "    move-result-object v4",
+    )
+
+    result = analyze_register_taint(method, {5})
+
+    assert {"v1", "v2", "v4"}.issubset(result.tainted_registers)
+    assert [step.reason for step in result.steps] == [
+        "source_return_value",
+        "string_builder_append",
+        "string_builder_append_result",
+        "string_builder_to_string",
+    ]
+
+
+def test_string_builder_append_of_untainted_value_does_not_taint_builder(tmp_path: Path):
+    method = _method(
+        tmp_path,
+        "    new-instance v2, Ljava/lang/StringBuilder;\n"
+        "    invoke-direct {v2}, Ljava/lang/StringBuilder;-><init>()V\n"
+        "    const-string v1, \"ordinary text\"\n"
+        "    invoke-virtual {v2, v1}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;\n"
+        "    move-result-object v2\n"
+        "    invoke-virtual {v2}, Ljava/lang/StringBuilder;->toString()Ljava/lang/String;\n"
+        "    move-result-object v4",
+    )
+
+    result = analyze_register_taint(method, set())
+
+    assert result.tainted_registers == frozenset()
