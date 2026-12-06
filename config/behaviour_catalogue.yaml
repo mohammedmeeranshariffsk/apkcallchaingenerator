@@ -22,14 +22,17 @@ behaviours:
       apis:
         - class: Landroid/content/ContentResolver;
           methods: [query]
+          return_tainted: true
         - class: Landroid/provider/Telephony$Sms;
           methods: [getDefaultSmsPackage]
         - class: Landroid/database/Cursor;
           methods: [moveToNext, getColumnIndex, getColumnIndexOrThrow]
+    transformations:
+      apis:
         - class: Landroid/database/Cursor;
           methods: [getString]
           return_tainted: true
-    transformations:
+
       apis:
         - class: Landroid/util/Base64;
           methods: [encode, encodeToString, decode, decodeToString]
