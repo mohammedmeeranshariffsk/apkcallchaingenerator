@@ -24,6 +24,8 @@ class ApiIndicator:
     methods: tuple[str, ...]
     return_tainted: bool = False
     sink_arguments: tuple[int, ...] = ()
+    tainted_arguments: tuple[int, ...] = ()
+    mutates_receiver: bool = False
 
 
 @dataclass(frozen=True)
@@ -108,8 +110,18 @@ def _parse_group(value: Any, location: str) -> IndicatorGroup:
             for index in sink_arguments
         ):
             raise CatalogueError(f"{item_location}.sink_arguments must be a list of non-negative integers.")
+        tainted_arguments = item.get("tainted_arguments", [])
+        if not isinstance(tainted_arguments, list) or not all(
+            isinstance(index, int) and not isinstance(index, bool) and index >= 0
+            for index in tainted_arguments
+        ):
+            raise CatalogueError(f"{item_location}.tainted_arguments must be a list of non-negative integers.")
+        mutates_receiver = item.get("mutates_receiver", False)
+        if not isinstance(mutates_receiver, bool):
+            raise CatalogueError(f"{item_location}.mutates_receiver must be a boolean.")
         apis.append(ApiIndicator(
-            class_descriptor, tuple(methods), return_tainted, tuple(sink_arguments)
+            class_descriptor, tuple(methods), return_tainted, tuple(sink_arguments),
+            tuple(tainted_arguments), mutates_receiver
         ))
 
     return IndicatorGroup(
