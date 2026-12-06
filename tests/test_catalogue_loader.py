@@ -96,8 +96,13 @@ def test_invalid_yaml_structure_is_rejected(tmp_path):
 
 def test_catalogue_exposes_source_return_and_sink_argument_semantics():
     behaviour = load_catalogue().behaviours["sms_exfiltration"]
-    cursor_source = next(
+    query_source = next(
         api for api in behaviour.sources.apis
+        if api.class_descriptor == "Landroid/content/ContentResolver;"
+        and "query" in api.methods
+    )
+    cursor_transform = next(
+        api for api in behaviour.transformations.apis
         if api.class_descriptor == "Landroid/database/Cursor;"
         and "getString" in api.methods
     )
@@ -107,7 +112,8 @@ def test_catalogue_exposes_source_return_and_sink_argument_semantics():
         and "write" in api.methods
     )
 
-    assert cursor_source.return_tainted is True
+    assert query_source.return_tainted is True
+    assert cursor_transform.return_tainted is True
     assert output_sink.sink_arguments == (0,)
 
 
