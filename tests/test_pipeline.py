@@ -56,7 +56,7 @@ def test_repository_sms_catalogue_models_query_cursor_read_to_output_write():
         (
             Invocation("invoke-virtual", query, ("v0", "v1"), 10),
             Invocation("invoke-interface", get_string, ("v2", "v3"), 12),
-            Invocation("invoke-virtual", write, ("v4", "v5"), 14),
+            Invocation("invoke-virtual", write, ("v5", "v4"), 14),
         ),
         (
             SmaliInstruction("invoke-virtual", ("v0", "v1"), 10),
