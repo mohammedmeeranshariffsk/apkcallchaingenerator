@@ -16,7 +16,7 @@ _INVOKE_RE = re.compile(
     r"(?P<owner>L[^;]+;)->(?P<name>[^\s(]+)(?P<descriptor>\(.*\).+)\s*$"
 )
 _INSTRUCTION_RE = re.compile(
-    r"^\s*(?P<opcode>[a-z][\w/-]*)\s+(?P<operands>[^#]+?)\s*(?:#.*)?$"
+    r"^\s*(?P<opcode>[a-z][\w/-]*)(?:\s+(?P<operands>[^#]+?))?\s*(?:#.*)?$"
 )
 
 
