@@ -158,14 +158,17 @@ def _analyze_method(method, entry_taint, return_summaries, definitions, behaviou
                 )
                 tainted_returns[item.line_number] = frozenset({source_id})
 
-            if transform and transform.return_tainted and all_origins:
+            transform_origins = all_origins | (
+                state.get(receiver, frozenset()) if receiver is not None else frozenset()
+            )
+            if transform and transform.return_tainted and transform_origins:
                 step_id = f"{method.smali_file}:{item.line_number}:transform"
                 result.steps[step_id] = _step(
                     method, item, step_id, FlowRelation.TRANSFORMATION,
                     f"Configured transformation {target.class_descriptor}->{target.name}",
-                    all_origins, regs,
+                    transform_origins, regs,
                 )
-                tainted_returns[item.line_number] = all_origins | {step_id}
+                tainted_returns[item.line_number] = transform_origins | {step_id}
 
             if target.name in _COLLECTION_PUT and receiver and all_origins:
                 heap.store_collection(receiver, True, origins=all_origins)
@@ -228,6 +231,9 @@ def _analyze_method(method, entry_taint, return_summaries, definitions, behaviou
 
             if receiver and target.name in {"append", "insert", "add", "put"} and all_origins:
                 next_state[receiver] = next_state.get(receiver, frozenset()) | all_origins
+                return_type = target.descriptor.split(")", 1)[-1]
+                if return_type == target.class_descriptor:
+                    tainted_returns[item.line_number] = all_origins | state.get(receiver, frozenset())
 
         elif op in _MOVE_RESULTS and operands:
             destination = operands[0].strip()
