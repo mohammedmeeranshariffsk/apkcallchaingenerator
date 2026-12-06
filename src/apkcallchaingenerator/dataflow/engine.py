@@ -44,6 +44,7 @@ class SourceToSinkResult:
     sink_count: int
     unresolved_calls: tuple[str, ...]
     iterations: int
+    converged: bool
     limitations: tuple[str, ...] = (
         "May-taint indicates possible static propagation, not runtime execution.",
         "Reflection, JNI/native code, callbacks, and implicit platform flows are unresolved.",
@@ -464,4 +465,5 @@ def analyze_source_to_sink(methods: Iterable[MethodDefinition], behaviour: Behav
         sink_count=sum(len(state.sink_sources) for state in states.values()),
         unresolved_calls=tuple(sorted(unresolved)),
         iterations=iteration,
+        converged=not changed,
     )
