@@ -92,33 +92,36 @@ def extract_relevant_instructions(
     """
     if context_instructions < 0:
         raise ValueError("context_instructions cannot be negative.")
-    requested = {
-        (step.location.smali_file, step.location.class_descriptor,
-         step.location.method_name, step.location.method_descriptor): step.location
-        for step in evidence.steps
-    }
+    requested: dict[tuple[str, str, str, str], list[EvidenceLocation]] = {}
+    for step in evidence.steps:
+        key = (step.location.smali_file, step.location.class_descriptor,
+               step.location.method_name, step.location.method_descriptor)
+        requested.setdefault(key, []).append(step.location)
     snippets = []
+    seen = set()
     for method in methods:
         key = (method.smali_file, method.method.class_descriptor,
                method.method.name, method.method.descriptor)
-        location = requested.get(key)
-        if location is None:
-            continue
-        line_indexes = [
-            index for index, instruction in enumerate(method.instructions)
-            if instruction.line_number == location.line_number
-        ]
-        if not line_indexes:
-            continue
-        center = line_indexes[0]
-        start = max(0, center - context_instructions)
-        end = min(len(method.instructions), center + context_instructions + 1)
-        selected = tuple(
-            (instruction.line_number,
-             instruction.opcode + (" " + ", ".join(instruction.operands)
-                                   if instruction.operands else ""))
-            for instruction in method.instructions[start:end]
-            if instruction.opcode != "label"
-        )
-        snippets.append(EvidenceSnippet(location, selected))
+        locations = requested.get(key, ())
+        for location in locations:
+            if location.line_number in seen:
+                continue
+            line_indexes = [
+                index for index, instruction in enumerate(method.instructions)
+                if instruction.line_number == location.line_number
+            ]
+            if not line_indexes:
+                continue
+            seen.add(location.line_number)
+            center = line_indexes[0]
+            start = max(0, center - context_instructions)
+            end = min(len(method.instructions), center + context_instructions + 1)
+            selected = tuple(
+                (instruction.line_number,
+                 instruction.opcode + (" " + ", ".join(instruction.operands)
+                                       if instruction.operands else ""))
+                for instruction in method.instructions[start:end]
+                if instruction.opcode != "label"
+            )
+            snippets.append(EvidenceSnippet(location, selected))
     return tuple(snippets)
