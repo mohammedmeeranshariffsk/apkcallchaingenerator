@@ -109,3 +109,19 @@ def test_catalogue_exposes_source_return_and_sink_argument_semantics():
 
     assert cursor_source.return_tainted is True
     assert output_sink.sink_arguments == (0,)
+
+
+def test_overloaded_sink_argument_positions_are_descriptor_specific():
+    behaviour = load_catalogue().behaviours["sms_exfiltration"]
+    request_body = next(
+        api for api in behaviour.sinks.apis
+        if api.class_descriptor == "Lokhttp3/RequestBody;"
+    )
+
+    assert request_body.sink_arguments_for(
+        "(Lokhttp3/MediaType;Ljava/lang/String;)Lokhttp3/RequestBody;"
+    ) == (1,)
+    assert request_body.sink_arguments_for(
+        "(Lokhttp3/MediaType;Lokio/ByteString;)Lokhttp3/RequestBody;"
+    ) == (1,)
+    assert request_body.sink_arguments_for("()V") == ()
