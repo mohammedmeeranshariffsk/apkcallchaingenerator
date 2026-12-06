@@ -37,7 +37,7 @@ def test_runs_apktool_and_returns_output_directory(tmp_path, monkeypatch):
 
     assert result == output.resolve()
     assert captured["command"] == [
-        "java", "-jar", str(paths.apktool), "d", str(apk.resolve()),
+        "java", "-jar", str(paths.apktool_jar), "d", str(apk.resolve()),
         "-o", str(output.resolve()), "-f",
     ]
     assert captured["kwargs"]["check"] is True
