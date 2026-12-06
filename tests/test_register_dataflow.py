@@ -85,3 +85,17 @@ def test_rejects_source_line_that_is_not_an_invocation(tmp_path: Path):
         assert "not invocation instructions" in str(exc)
     else:
         raise AssertionError("Expected invalid source line to be rejected")
+
+
+
+def test_constant_assignment_overwrites_a_tainted_register(tmp_path: Path):
+    method = _method(
+        tmp_path,
+        "    invoke-virtual {v0}, Landroid/database/Cursor;->getString(I)Ljava/lang/String;\n"
+        "    move-result-object v1\n"
+        "    const-string v1, \"not sms data\"",
+    )
+
+    result = analyze_register_taint(method, {5})
+
+    assert result.tainted_registers == frozenset()
