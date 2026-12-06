@@ -115,3 +115,22 @@ def map_invocation_arguments(
         parameter_register += width
 
     return tuple(bindings)
+
+
+
+def canonicalize_register(register: str, method: MethodDefinition) -> str:
+    """Resolve a pN parameter alias to its equivalent vN frame register.
+
+    If the Smali register frame size is unavailable, preserve the original
+    parameter alias. Wide parameters occupy two words in the frame.
+    """
+    match = re.match(r"^p(\\d+)$", register)
+    if not match or method.register_count is None:
+        return register
+    incoming_words = sum(_parameter_widths(method.method.descriptor))
+    if "static" not in method.access_flags:
+        incoming_words += 1
+    first_parameter_word = method.register_count - incoming_words
+    if first_parameter_word < 0:
+        return register
+    return f"v{first_parameter_word + int(match.group(1))}"
