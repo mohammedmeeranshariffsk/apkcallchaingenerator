@@ -26,6 +26,12 @@ class ApiIndicator:
     sink_arguments: tuple[int, ...] = ()
     tainted_arguments: tuple[int, ...] = ()
     mutates_receiver: bool = False
+    sink_arguments_by_descriptor: tuple[tuple[str, tuple[int, ...]], ...] = ()
+
+    def sink_arguments_for(self, descriptor: str) -> tuple[int, ...]:
+        """Return overload-specific sink indexes, falling back to generic indexes."""
+        configured = dict(self.sink_arguments_by_descriptor)
+        return configured.get(descriptor, self.sink_arguments)
 
 
 @dataclass(frozen=True)
@@ -119,9 +125,22 @@ def _parse_group(value: Any, location: str) -> IndicatorGroup:
         mutates_receiver = item.get("mutates_receiver", False)
         if not isinstance(mutates_receiver, bool):
             raise CatalogueError(f"{item_location}.mutates_receiver must be a boolean.")
+        raw_overloads = item.get("sink_arguments_by_descriptor", {})
+        if not isinstance(raw_overloads, dict):
+            raise CatalogueError(f"{item_location}.sink_arguments_by_descriptor must be a mapping.")
+        overloads = []
+        for descriptor, indexes in raw_overloads.items():
+            if not isinstance(descriptor, str) or not descriptor.startswith("("):
+                raise CatalogueError(f"{item_location}.sink_arguments_by_descriptor keys must be method descriptors.")
+            if not isinstance(indexes, list) or not all(
+                isinstance(index, int) and not isinstance(index, bool) and index >= 0
+                for index in indexes
+            ):
+                raise CatalogueError(f"{item_location}.sink_arguments_by_descriptor values must be lists of non-negative integers.")
+            overloads.append((descriptor, tuple(indexes)))
         apis.append(ApiIndicator(
             class_descriptor, tuple(methods), return_tainted, tuple(sink_arguments),
-            tuple(tainted_arguments), mutates_receiver
+            tuple(tainted_arguments), mutates_receiver, tuple(overloads)
         ))
 
     return IndicatorGroup(
