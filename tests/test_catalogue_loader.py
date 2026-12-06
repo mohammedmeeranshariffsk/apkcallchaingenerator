@@ -125,3 +125,22 @@ def test_overloaded_sink_argument_positions_are_descriptor_specific():
         "(Lokhttp3/MediaType;Lokio/ByteString;)Lokhttp3/RequestBody;"
     ) == (1,)
     assert request_body.sink_arguments_for("()V") == ()
+
+
+def test_generic_exposure_catalogue_covers_multiple_source_and_sink_categories():
+    catalogue = load_catalogue()
+    behaviour = catalogue.behaviours["sensitive_data_exposure"]
+
+    source_classes = {api.class_descriptor for api in behaviour.sources.apis}
+    sink_classes = {api.class_descriptor for api in behaviour.sinks.apis}
+    intent_summary = next(
+        api for api in behaviour.transformations.apis
+        if api.class_descriptor == "Landroid/content/Intent;"
+        and "putExtra" in api.methods
+    )
+
+    assert "Landroid/location/Location;" in source_classes
+    assert "Landroid/telephony/TelephonyManager;" in source_classes
+    assert "Landroid/util/Log;" in sink_classes
+    assert "Landroid/content/Context;" in sink_classes
+    assert intent_summary.mutates_receiver is True
