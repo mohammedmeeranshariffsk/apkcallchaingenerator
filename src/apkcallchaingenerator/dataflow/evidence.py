@@ -2,13 +2,13 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
-from enum import StrEnum
+from enum import Enum
 from typing import Any
 
 from apkcallchaingenerator.smali.parser import MethodDefinition, MethodReference
 
 
-class FlowRelation(StrEnum):
+class FlowRelation(str, Enum):
     SOURCE = "source"
     REGISTER_COPY = "register_copy"
     ARGUMENT = "argument"
