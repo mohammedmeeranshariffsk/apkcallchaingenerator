@@ -37,6 +37,9 @@ behaviours:
         - class: Ljavax/crypto/Cipher;
           methods: [doFinal]
           return_tainted: true
+        - class: Ljava/lang/StringBuilder;
+          methods: [toString]
+          return_tainted: true
         - class: Ljava/lang/String;
           methods: [concat]
           return_tainted: true
