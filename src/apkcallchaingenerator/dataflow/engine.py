@@ -233,10 +233,13 @@ def _analyze_method(method, entry_taint, return_summaries, definitions, behaviou
                 )
                 tainted_returns[item.line_number] = origins or frozenset({step_id})
 
-            if sink and sink.sink_arguments:
+            configured_sink_arguments = (
+                sink.sink_arguments_for(target.descriptor) if sink is not None else ()
+            )
+            if sink and configured_sink_arguments:
                 sink_origins = set()
                 sink_registers = []
-                for arg_index in sink.sink_arguments:
+                for arg_index in configured_sink_arguments:
                     if 0 <= arg_index < len(args):
                         sink_registers.append(args[arg_index])
                         sink_origins.update(state.get(args[arg_index], ()))
