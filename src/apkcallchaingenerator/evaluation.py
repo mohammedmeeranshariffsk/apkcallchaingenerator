@@ -27,9 +27,13 @@ class CandidateEvaluation:
     model: str
 
 
-class _GenerateContentClient(Protocol):
+class _GenerateContentModels(Protocol):
     def generate_content(self, *, model: str, contents: str, config: Any = None) -> Any:
         """Generate model content using the configured provider client."""
+
+
+class _GenerateContentClient(Protocol):
+    models: _GenerateContentModels
 
 
 _RESPONSE_SCHEMA = {
@@ -164,7 +168,9 @@ def _parse_response(
         )
 
     assessment = data["assessment"]
-    if assessment not in {"supported", "inconclusive", "not_supported"}:
+    if not isinstance(assessment, str) or assessment not in {
+        "supported", "inconclusive", "not_supported"
+    }:
         raise CandidateEvaluationError("Invalid assessment value.")
 
     confidence = data["confidence"]
@@ -241,7 +247,7 @@ class GeminiCandidateEvaluator:
         """Send one bounded candidate evidence package to Gemini and validate it."""
         prompt, valid_ids = _evidence_prompt(evidence)
         try:
-            response = self._client.generate_content(
+            response = self._client.models.generate_content(
                 model=self.model,
                 contents=prompt,
                 config={
