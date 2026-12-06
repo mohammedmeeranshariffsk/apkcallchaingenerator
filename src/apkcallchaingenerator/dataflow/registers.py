@@ -1,18 +1,17 @@
-"""Intraprocedural register-level taint propagation for Smali methods.
+"""Control-flow-aware intraprocedural register taint analysis for Smali methods.
 
-This stage follows source-call return values through register moves and a small
-set of known mutable-string operations (StringBuilder.append/toString).
-Inter-method, field, collection, and general expression propagation remain
-separate analysis stages.
+A forward may-taint worklist follows conditional branches and unions taint at
+join points. Inter-method, field, collection, and general expression
+propagation remain separate analysis stages.
 """
 
 from __future__ import annotations
 
+from collections import deque
 from dataclasses import dataclass
 from typing import Iterable
 
 from apkcallchaingenerator.smali.parser import MethodDefinition, MethodReference
-
 
 _MOVE_RESULT_OPCODES = {"move-result", "move-result-object", "move-result-wide"}
 _STRING_BUILDER = "Ljava/lang/StringBuilder;"
@@ -31,7 +30,7 @@ class RegisterTaintStep:
 
 @dataclass(frozen=True)
 class RegisterTaintResult:
-    """Registers still tainted at method exit and the propagation evidence."""
+    """Registers tainted at at least one reachable method exit."""
 
     method: MethodReference
     tainted_registers: frozenset[str]
@@ -40,132 +39,204 @@ class RegisterTaintResult:
 
 def _first_register(operand: str) -> str | None:
     value = operand.strip()
-    if value.startswith(("v", "p")) and value[1:].isdigit():
-        return value
-    return None
+    return value if value.startswith(("v", "p")) and value[1:].isdigit() else None
 
 
-def _is_move_instruction(opcode: str) -> bool:
-    return opcode.startswith("move") and not opcode.startswith("move-result")
+def _control_flow(instructions):
+    """Return executable indexes and instruction-level control-flow edges."""
+    executable = tuple(i for i, item in enumerate(instructions) if item.opcode != "label")
+    label_targets = {}
+    for index, item in enumerate(instructions):
+        if item.opcode == "label" and item.operands:
+            target = next((candidate for candidate in executable if candidate > index), None)
+            if target is not None:
+                label_targets[item.operands[0]] = target
+
+    following = {
+        current: executable[pos + 1] if pos + 1 < len(executable) else None
+        for pos, current in enumerate(executable)
+    }
+    successors = {}
+    for index in executable:
+        item = instructions[index]
+        opcode = item.opcode
+        next_index = following[index]
+        edges = set()
+        if opcode.startswith("goto"):
+            target = next((part for part in item.operands if part.startswith(":")), None)
+            if target in label_targets:
+                edges.add(label_targets[target])
+        elif opcode.startswith("if-"):
+            target = next((part for part in reversed(item.operands) if part.startswith(":")), None)
+            if target in label_targets:
+                edges.add(label_targets[target])
+            if next_index is not None:
+                edges.add(next_index)
+        elif not opcode.startswith(("return", "throw")) and next_index is not None:
+            edges.add(next_index)
+        successors[index] = edges
+    return executable, successors
+
+
+def _invocation_result_taint(index, instructions, invocations, source_lines, state):
+    """Check whether the invoke immediately before move-result returns tainted data."""
+    if index == 0:
+        return False, "", None
+    previous = instructions[index - 1]
+    invocation = invocations.get(previous.line_number)
+    if invocation is None:
+        return False, "", None
+    if previous.line_number in source_lines:
+        return True, "source_return_value", None
+
+    target = invocation.target
+    registers = invocation.registers
+    if target.class_descriptor == _STRING_BUILDER and registers:
+        receiver = registers[0]
+        if target.name == "append":
+            source = next((r for r in registers[1:] if r in state), None)
+            if receiver in state or source is not None:
+                return True, "string_builder_append_result", source or receiver
+        elif target.name == "toString" and receiver in state:
+            return True, "string_builder_to_string", receiver
+    return False, "", None
+
+
+def _transfer(index, instructions, invocations, source_lines, incoming):
+    item = instructions[index]
+    opcode, operands = item.opcode, item.operands
+    state = set(incoming)
+    events = []
+
+    if opcode in _MOVE_RESULT_OPCODES and operands:
+        destination = _first_register(operands[0])
+        if destination:
+            tainted, reason, source = _invocation_result_taint(
+                index, instructions, invocations, source_lines, incoming
+            )
+            if tainted:
+                state.add(destination)
+                events.append(RegisterTaintStep(item.line_number, opcode, destination, source, reason))
+            else:
+                state.discard(destination)
+        return state, events
+
+    invocation = invocations.get(item.line_number)
+    if invocation is not None:
+        target, registers = invocation.target, invocation.registers
+        if target.class_descriptor == _STRING_BUILDER and registers and target.name == "append":
+            receiver = registers[0]
+            source = next((r for r in registers[1:] if r in state), None)
+            if receiver in state or source is not None:
+                if receiver not in state:
+                    state.add(receiver)
+                    events.append(RegisterTaintStep(
+                        item.line_number, opcode, receiver, source, "string_builder_append"
+                    ))
+        return state, events
+
+    if opcode.startswith("move") and not opcode.startswith("move-result") and len(operands) >= 2:
+        destination, source = _first_register(operands[0]), _first_register(operands[1])
+        if destination and source:
+            if source in state:
+                state.add(destination)
+                reason = "register_copy"
+            else:
+                state.discard(destination)
+                reason = "overwrite_from_untainted_register"
+            events.append(RegisterTaintStep(item.line_number, opcode, destination, source, reason))
+        return state, events
+
+    writes_first = opcode.startswith((
+        "const", "new-instance", "new-array", "iget", "sget", "aget",
+        "array-length", "instance-of", "cmp", "add-", "sub-", "mul-",
+        "div-", "rem-", "and-", "or-", "xor-", "shl-", "shr-",
+        "ushr-", "neg-", "not-", "int-to-", "long-to-", "float-to-",
+        "double-to-",
+    ))
+    if writes_first and operands:
+        destination = _first_register(operands[0])
+        if destination:
+            state.discard(destination)
+    return state, events
 
 
 def analyze_register_taint(
     method: MethodDefinition,
     source_invocation_lines: Iterable[int],
 ) -> RegisterTaintResult:
-    """Track source return values through moves and StringBuilder operations.
+    """Track source returns through branches, register moves, and StringBuilder.
 
-    Source invocations are identified by Smali line number. Their return values
-    are tainted only when followed by a move-result instruction. For
-    StringBuilder, a tainted append argument taints the builder receiver and
-    the append return value; toString then taints its returned String register.
+    This is a conservative may-taint analysis: at a control-flow join, a
+    register is tainted if it is tainted on any incoming path.
     """
     source_lines = set(source_invocation_lines)
     invocations = {item.line_number: item for item in method.invocations}
-    unknown_sources = source_lines - set(invocations)
-    if unknown_sources:
+    unknown = source_lines - set(invocations)
+    if unknown:
         raise ValueError(
             "Source line(s) are not invocation instructions in this method: "
-            + ", ".join(str(line) for line in sorted(unknown_sources))
+            + ", ".join(str(line) for line in sorted(unknown))
         )
 
-    tainted: set[str] = set()
-    steps: list[RegisterTaintStep] = []
-    pending_result_tainted = False
-    pending_result_reason = ""
+    instructions = method.instructions
+    executable, successors = _control_flow(instructions)
+    if not executable:
+        return RegisterTaintResult(method.method, frozenset(), ())
 
-    for instruction in method.instructions:
-        opcode = instruction.opcode
-        operands = instruction.operands
-
-        if opcode in _MOVE_RESULT_OPCODES and operands:
-            destination = _first_register(operands[0])
-            if destination:
-                if pending_result_tainted:
-                    tainted.add(destination)
-                    steps.append(
-                        RegisterTaintStep(
-                            instruction.line_number, opcode, destination, None,
-                            pending_result_reason,
-                        )
-                    )
-                else:
-                    tainted.discard(destination)
-            pending_result_tainted = False
-            pending_result_reason = ""
+    # Restrict analysis to blocks reachable from the method entry.
+    entry = executable[0]
+    reachable, pending = set(), [entry]
+    while pending:
+        current = pending.pop()
+        if current in reachable:
             continue
+        reachable.add(current)
+        pending.extend(successors[current] - reachable)
 
-        # Any executable instruction other than move-result consumes the
-        # pending result state from the preceding invoke.
-        pending_result_tainted = False
-        pending_result_reason = ""
+    predecessors = {index: set() for index in reachable}
+    for source in reachable:
+        for target in successors[source] & reachable:
+            predecessors[target].add(source)
 
-        if instruction.line_number in invocations:
-            invocation = invocations[instruction.line_number]
-            registers = invocation.registers
-            target = invocation.target
+    incoming = {index: set() for index in reachable}
+    outgoing = {index: set() for index in reachable}
+    worklist = deque(sorted(reachable))
+    queued = set(reachable)
 
-            if instruction.line_number in source_lines:
-                pending_result_tainted = True
-                pending_result_reason = "source_return_value"
-                continue
+    while worklist:
+        index = worklist.popleft()
+        queued.discard(index)
+        merged = set()
+        if index != entry:
+            for predecessor in predecessors[index]:
+                merged.update(outgoing[predecessor])
+        incoming[index] = merged
+        new_out, _ = _transfer(index, instructions, invocations, source_lines, merged)
+        if new_out != outgoing[index]:
+            outgoing[index] = new_out
+            for target in successors[index] & reachable:
+                if target not in queued:
+                    worklist.append(target)
+                    queued.add(target)
 
-            if target.class_descriptor == _STRING_BUILDER and registers:
-                receiver = registers[0]
-                if target.name == "append":
-                    tainted_argument = any(register in tainted for register in registers[1:])
-                    if receiver in tainted or tainted_argument:
-                        if receiver not in tainted:
-                            tainted.add(receiver)
-                            steps.append(
-                                RegisterTaintStep(
-                                    instruction.line_number, opcode, receiver,
-                                    next((r for r in registers[1:] if r in tainted), None),
-                                    "string_builder_append",
-                                )
-                            )
-                        pending_result_tainted = True
-                        pending_result_reason = "string_builder_append_result"
-                elif target.name == "toString" and receiver in tainted:
-                    pending_result_tainted = True
-                    pending_result_reason = "string_builder_to_string"
-            continue
+    exit_taint = set()
+    for index in reachable:
+        if not (successors[index] & reachable):
+            exit_taint.update(outgoing[index])
 
-        if _is_move_instruction(opcode) and len(operands) >= 2:
-            destination = _first_register(operands[0])
-            source = _first_register(operands[1])
-            if destination and source:
-                if source in tainted:
-                    tainted.add(destination)
-                    reason = "register_copy"
-                else:
-                    tainted.discard(destination)
-                    reason = "overwrite_from_untainted_register"
-                steps.append(
-                    RegisterTaintStep(
-                        instruction.line_number, opcode, destination, source, reason
-                    )
-                )
-            continue
-
-        # These instruction families write their first register operand.
-        # Heap reads and general arithmetic are not yet taint transfer rules.
-        writes_first_register = opcode.startswith(
-            (
-                "const", "new-instance", "new-array", "iget", "sget", "aget",
-                "array-length", "instance-of", "cmp", "add-", "sub-", "mul-",
-                "div-", "rem-", "and-", "or-", "xor-", "shl-", "shr-",
-                "ushr-", "neg-", "not-", "int-to-", "long-to-", "float-to-",
-                "double-to-",
-            )
+    events, seen = [], set()
+    for index in sorted(reachable):
+        _, node_events = _transfer(
+            index, instructions, invocations, source_lines, incoming[index]
         )
-        if writes_first_register and operands:
-            destination = _first_register(operands[0])
-            if destination:
-                tainted.discard(destination)
+        for event in node_events:
+            if event not in seen:
+                events.append(event)
+                seen.add(event)
 
     return RegisterTaintResult(
         method=method.method,
-        tainted_registers=frozenset(tainted),
-        steps=tuple(steps),
+        tainted_registers=frozenset(exit_taint),
+        steps=tuple(sorted(events, key=lambda step: (step.line_number, step.reason))),
     )
