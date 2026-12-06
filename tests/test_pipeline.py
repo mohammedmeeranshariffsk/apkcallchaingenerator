@@ -34,4 +34,4 @@ def test_integrated_pipeline_ranks_dataflow_supported_candidate():
     assert report.classification == "data_flow_supported"
     assert len(report.data_flow.flows) == 1
     assert report.ranked_candidates[0].dataflow_supported
-    assert report.evidence_snippets
+    assert {snippet.location.line_number for snippet in report.evidence_snippets} >= {10, 11, 12}
