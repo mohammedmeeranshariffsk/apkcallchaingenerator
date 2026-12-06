@@ -326,7 +326,7 @@ def test_tainted_intent_extra_reaches_inter_component_broadcast_sink():
         "ipc_exposure", "IPC exposure", "test",
         IndicatorGroup(apis=(ApiIndicator(cursor_get.class_descriptor, ("getString",), True),)),
         IndicatorGroup(apis=(ApiIndicator(
-            put_extra.class_descriptor, ("putExtra",), True, (), (), True
+            put_extra.class_descriptor, ("putExtra",), False, (), (), True
         ),)),
         IndicatorGroup(apis=(ApiIndicator(
             broadcast.class_descriptor, ("sendBroadcast",), False, (0,)
