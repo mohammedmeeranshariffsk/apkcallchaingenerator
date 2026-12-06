@@ -1,7 +1,7 @@
 """Conservative heap abstractions for field and collection taint propagation.
 
-Locations deliberately use allocation-site/receiver tokens supplied by the
-analysis engine. This module does not infer object identity from class names.
+Locations use receiver tokens supplied by the analysis engine. This module
+does not infer object identity from class names or claim points-to precision.
 """
 from __future__ import annotations
 
