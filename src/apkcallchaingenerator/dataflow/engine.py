@@ -98,6 +98,20 @@ def _merge(states):
     return {register: frozenset(origins) for register, origins in merged.items() if origins}
 
 
+def _can_reach(start, target, successors):
+    pending = [start]
+    visited = set()
+    while pending:
+        current = pending.pop()
+        if current == target:
+            return True
+        if current in visited:
+            continue
+        visited.add(current)
+        pending.extend(successors.get(current, ()) - visited)
+    return False
+
+
 def _analyze_method(method, entry_taint, return_summaries, definitions, behaviour, heap):
     instructions = method.instructions
 
@@ -230,6 +244,28 @@ def _analyze_method(method, entry_taint, return_summaries, definitions, behaviou
                     )
                     result.sink_sources[sink_id] = (sink_step, frozenset(sink_origins))
                     result.steps[sink_id] = sink_step
+                    for branch_index in cfg.executable:
+                        branch = instructions[branch_index]
+                        is_branch = (
+                            branch.opcode.startswith("if-")
+                            or branch.opcode in {"packed-switch", "sparse-switch"}
+                        )
+                        branch_successors = cfg.successors[branch_index]
+                        if not is_branch or len(branch_successors) < 2:
+                            continue
+                        reachability = [
+                            _can_reach(successor, index, cfg.successors)
+                            for successor in branch_successors
+                        ]
+                        if any(reachability) and not all(reachability):
+                            control_id = f"{method.smali_file}:{branch.line_number}:control"
+                            result.steps[control_id] = _step(
+                                method, branch, control_id, FlowRelation.CONTROL_FLOW,
+                                "Branch outcome controls whether this sink instruction is reachable",
+                                sink_origins,
+                                tuple(value for value in branch.operands
+                                      if re.match(r"^[vp]\\d+$", value.strip())),
+                            )
 
             callee = definitions.get(target)
             if callee is not None:
