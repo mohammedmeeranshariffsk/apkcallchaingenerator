@@ -22,6 +22,8 @@ class StringIndicator:
 class ApiIndicator:
     class_descriptor: str
     methods: tuple[str, ...]
+    return_tainted: bool = False
+    sink_arguments: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -97,7 +99,18 @@ def _parse_group(value: Any, location: str) -> IndicatorGroup:
                 f"{item_location}.methods must be a non-empty list of strings."
             )
 
-        apis.append(ApiIndicator(class_descriptor, tuple(methods)))
+        return_tainted = item.get("return_tainted", False)
+        if not isinstance(return_tainted, bool):
+            raise CatalogueError(f"{item_location}.return_tainted must be a boolean.")
+        sink_arguments = item.get("sink_arguments", [])
+        if not isinstance(sink_arguments, list) or not all(
+            isinstance(index, int) and not isinstance(index, bool) and index >= 0
+            for index in sink_arguments
+        ):
+            raise CatalogueError(f"{item_location}.sink_arguments must be a list of non-negative integers.")
+        apis.append(ApiIndicator(
+            class_descriptor, tuple(methods), return_tainted, tuple(sink_arguments)
+        ))
 
     return IndicatorGroup(
         permissions=tuple(permissions),
