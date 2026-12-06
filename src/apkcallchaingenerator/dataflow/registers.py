@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Iterable
 
-from apkcallchaingenerator.smali.parser import MethodDefinition
+from apkcallchaingenerator.smali.parser import MethodDefinition, MethodReference
 
 
 _MOVE_RESULT_OPCODES = {"move-result", "move-result-object", "move-result-wide"}
@@ -31,7 +31,7 @@ class RegisterTaintStep:
 class RegisterTaintResult:
     """Registers still tainted at method exit and the propagation evidence."""
 
-    method: object
+    method: MethodReference
     tainted_registers: frozenset[str]
     steps: tuple[RegisterTaintStep, ...]
 
@@ -121,6 +121,44 @@ def analyze_register_taint(
                         reason=reason,
                     )
                 )
+
+        # These instruction families write their first register operand.
+        # They do not yet propagate taint through arithmetic or heap reads;
+        # they must at least invalidate an older value in the destination.
+        writes_first_register = opcode.startswith(
+            (
+                "const",
+                "new-instance",
+                "new-array",
+                "iget",
+                "sget",
+                "aget",
+                "array-length",
+                "instance-of",
+                "cmp",
+                "add-",
+                "sub-",
+                "mul-",
+                "div-",
+                "rem-",
+                "and-",
+                "or-",
+                "xor-",
+                "shl-",
+                "shr-",
+                "ushr-",
+                "neg-",
+                "not-",
+                "int-to-",
+                "long-to-",
+                "float-to-",
+                "double-to-",
+            )
+        )
+        if writes_first_register and operands:
+            destination = _first_register(operands[0])
+            if destination:
+                tainted.discard(destination)
 
     return RegisterTaintResult(
         method=method.method,
