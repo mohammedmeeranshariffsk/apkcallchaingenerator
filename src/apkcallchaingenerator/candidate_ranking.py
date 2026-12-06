@@ -1,7 +1,6 @@
-""""Group and rank call-graph candidates before expensive downstream analysis.
+"""Group and rank call-graph candidates using indicators and data-flow evidence.
 
-Scores reflect static indicator correlation only. They do not represent data-flow
-confidence or prove that sensitive data reaches a sink.
+Scores are ranking heuristics, not probabilities or proof of runtime execution.
 """
 
 from __future__ import annotations
