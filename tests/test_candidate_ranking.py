@@ -97,4 +97,4 @@ def test_dataflow_evidence_ranks_supported_route_above_indicator_only_route():
 
     assert groups[0].dataflow_supported
     assert groups[0].evidence == (evidence,)
-    assert dict(groups[0].score_breakdown)["verified_data_flow_evidence"] == 60
+    assert dict(groups[0].score_breakdown)["data_flow_supported_evidence"] == 60
