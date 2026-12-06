@@ -62,7 +62,7 @@ def analyze_methods(
     )
     if data_flow.flows:
         classification = "data_flow_supported"
-    elif data_flow.unresolved_calls or data_flow.iterations >= max_dataflow_iterations:
+    elif data_flow.unresolved_calls or not data_flow.converged:
         classification = "inconclusive"
     else:
         classification = "not_demonstrated"
