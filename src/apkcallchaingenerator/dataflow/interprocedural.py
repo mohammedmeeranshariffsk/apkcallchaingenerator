@@ -124,7 +124,7 @@ def canonicalize_register(register: str, method: MethodDefinition) -> str:
     If the Smali register frame size is unavailable, preserve the original
     parameter alias. Wide parameters occupy two words in the frame.
     """
-    match = re.match(r"^p(\\d+)$", register)
+    match = re.match(r"^p(\d+)$", register)
     if not match or method.register_count is None:
         return register
     incoming_words = sum(_parameter_widths(method.method.descriptor))
