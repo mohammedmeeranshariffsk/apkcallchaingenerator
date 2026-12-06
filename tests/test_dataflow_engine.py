@@ -399,3 +399,6 @@ def test_array_store_and_load_preserve_tainted_value():
     result = analyze_source_to_sink((caller,), behaviour())
 
     assert len(result.flows) == 1
+    relations = {step.relation.value for step in result.flows[0].evidence.steps}
+    assert "array_store" in relations
+    assert "array_load" in relations
