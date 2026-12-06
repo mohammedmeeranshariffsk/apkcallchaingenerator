@@ -373,7 +373,13 @@ def _analyze_method(method, entry_taint, return_summaries, definitions, behaviou
         elif op.startswith("return") and operands:
             register = operands[0].strip()
             if register in state:
-                result.returned = result.returned | state[register]
+                return_id = f"{method.smali_file}:{item.line_number}:return"
+                result.steps[return_id] = _step(
+                    method, item, return_id, FlowRelation.RETURN,
+                    "Tainted value returned from this method",
+                    state[register], (register,),
+                )
+                result.returned = result.returned | state[register] | {return_id}
 
         elif op == "check-cast" and operands:
             register = operands[0].strip()
