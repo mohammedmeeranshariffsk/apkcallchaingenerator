@@ -1,11 +1,8 @@
 version: 1
 
-# Behaviour indicators for Android SMS-related security analysis.
-#
-# These entries are candidate indicators, not findings by themselves.
-# The analysis engine must correlate strings, API invocations, method calls,
-# permissions, and (where possible) register/argument data flow before
-# reporting a confirmed behaviour.
+# Behaviour indicators are candidates, not findings by themselves.
+# Correlate permissions, strings, API calls, call chains, and data flow
+# before reporting a behaviour.
 
 behaviours:
   sms_exfiltration:
@@ -17,124 +14,76 @@ behaviours:
       permissions:
         - android.permission.READ_SMS
       strings:
-        - value: "content://sms"
-          match: contains
-          confidence: medium
-          note: General SMS content-provider URI indicator.
-        - value: "content://sms/inbox"
-          match: exact
-          confidence: high
-          note: Inbox URI indicator; not proof that a query succeeds.
-        - value: "content://sms/sent"
-          match: exact
-          confidence: high
-          note: Sent-message URI indicator.
-        - value: "content://sms/draft"
-          match: exact
-          confidence: high
-          note: Draft-message URI indicator.
-        - value: "content://sms/outbox"
-          match: exact
-          confidence: high
-          note: Outbox URI indicator.
+        - "content://sms"
+        - "content://sms/inbox"
+        - "content://sms/sent"
+        - "content://sms/draft"
+        - "content://sms/outbox"
       apis:
         - class: Landroid/content/ContentResolver;
           methods: [query]
-          role: provider_query
         - class: Landroid/provider/Telephony$Sms;
           methods: [getDefaultSmsPackage]
-          role: sms_framework_reference
         - class: Landroid/database/Cursor;
           methods: [moveToNext, getString, getColumnIndex, getColumnIndexOrThrow]
-          role: record_iteration_and_extraction
     transformations:
       apis:
         - class: Landroid/util/Base64;
           methods: [encode, encodeToString]
-          role: encoding
         - class: Ljavax/crypto/Cipher;
           methods: [doFinal]
-          role: encryption_or_decryption
-      note: >
-        These APIs are generic transformations. Their presence does not prove
-        that SMS content is their input.
     sinks:
       apis:
         - class: Ljava/net/URLConnection;
           methods: [getOutputStream]
-          role: network_output_stream_acquisition
         - class: Ljava/net/HttpURLConnection;
           methods: [getOutputStream, connect]
-          role: http_connection
         - class: Ljava/io/OutputStream;
           methods: [write]
-          role: output_stream_write
         - class: Ljava/net/Socket;
           methods: [getOutputStream]
-          role: socket_output_stream
         - class: Lokhttp3/Call;
           methods: [execute, enqueue]
-          role: okhttp_request_execution
         - class: Lokhttp3/RequestBody;
           methods: [create]
-          role: okhttp_request_body_creation
     supporting_indicators:
       strings:
-        - value: "http://"
-          match: contains
-          confidence: low
-        - value: "https://"
-          match: contains
-          confidence: low
+        - "http://"
+        - "https://"
       apis:
         - class: Ljava/net/URL;
           methods: [openConnection]
-          role: connection_creation
         - class: Ljava/net/URLConnection;
           methods: [setDoOutput]
-          role: output_configuration
 
   sms_sending_or_premium_sms_abuse:
     title: Unauthorised or suspicious SMS sending
     description: >
       Sends SMS messages, potentially to premium-rate numbers or without
-      the user's informed consent. Static indicators alone cannot establish
-      premium-rate abuse or malicious intent.
+      the user's informed consent.
     sources:
       permissions:
         - android.permission.SEND_SMS
       apis:
         - class: Landroid/telephony/SmsManager;
           methods: [getDefault, getSmsManagerForSubscriptionId]
-          role: sms_manager_acquisition
     transformations:
       apis:
         - class: Landroid/telephony/SmsManager;
           methods: [divideMessage]
-          role: message_segmentation
     sinks:
       apis:
         - class: Landroid/telephony/SmsManager;
           methods: [sendTextMessage, sendMultipartTextMessage, sendDataMessage]
-          role: sms_transmission
     supporting_indicators:
       strings:
-        - value: "smsto:"
-          match: prefix
-          confidence: medium
-        - value: "sms:"
-          match: prefix
-          confidence: medium
-        - value: "premium"
-          match: contains
-          confidence: low
-        - value: "shortcode"
-          match: contains
-          confidence: low
+        - "smsto:"
+        - "sms:"
+        - "premium"
+        - "shortcode"
       apis:
         - class: Landroid/content/Intent;
           methods: [setData, setAction]
-          role: sms_intent_construction
 
   sms_interception_or_otp_theft:
     title: Incoming SMS interception and OTP collection
@@ -146,55 +95,32 @@ behaviours:
         - android.permission.RECEIVE_SMS
         - android.permission.READ_SMS
       strings:
-        - value: "android.provider.Telephony.SMS_RECEIVED"
-          match: exact
-          confidence: high
-        - value: "android.provider.Telephony.SMS_DELIVER"
-          match: exact
-          confidence: high
-        - value: "SMS_RECEIVED"
-          match: contains
-          confidence: medium
+        - "android.provider.Telephony.SMS_RECEIVED"
+        - "android.provider.Telephony.SMS_DELIVER"
+        - "SMS_RECEIVED"
       apis:
         - class: Landroid/provider/Telephony$Sms$Intents;
           methods: [getMessagesFromIntent]
-          role: incoming_sms_pdu_extraction
         - class: Landroid/telephony/SmsMessage;
           methods: [createFromPdu, getMessageBody, getOriginatingAddress]
-          role: sms_message_decoding
         - class: Landroid/content/BroadcastReceiver;
           methods: [onReceive, abortBroadcast]
-          role: broadcast_handling_or_suppression
     transformations:
+      strings:
+        - "OTP"
+        - "verification"
+        - "one-time"
       apis:
         - class: Ljava/lang/String;
           methods: [matches, contains, split]
-          role: message_content_filtering
-      strings:
-        - value: "OTP"
-          match: contains
-          confidence: low
-        - value: "verification"
-          match: contains
-          confidence: low
-        - value: "one-time"
-          match: contains
-          confidence: low
     sinks:
       apis:
         - class: Ljava/net/URLConnection;
           methods: [getOutputStream]
-          role: network_output_stream_acquisition
         - class: Ljava/io/OutputStream;
           methods: [write]
-          role: network_or_file_output
         - class: Landroid/content/ContentResolver;
           methods: [insert, update]
-          role: provider_write
-    note: >
-      abortBroadcast is context-dependent and may be restricted by Android
-      version and receiver role. Do not infer successful interception from
-      this invocation alone.
 
   sms_deletion_or_tampering:
     title: SMS deletion or modification
@@ -206,22 +132,17 @@ behaviours:
         - android.permission.WRITE_SMS
         - android.permission.READ_SMS
       strings:
-        - value: "content://sms"
-          match: contains
-          confidence: medium
-    transformations: {}
+        - "content://sms"
     sinks:
       apis:
         - class: Landroid/content/ContentResolver;
           methods: [delete, update]
-          role: sms_provider_modification
     supporting_indicators:
       apis:
         - class: Landroid/content/ContentResolver;
           methods: [query]
-          role: provider_record_lookup
 
-# Shared analysis guidance for the future Smali parser and call-chain builder.
+# Shared guidance for the Smali parser and call-chain builder.
 analysis:
   evidence_types:
     - string_reference
@@ -241,7 +162,7 @@ analysis:
     data_flow_supported:
       description: Smali-level data flow supports propagation from a source to a sink.
     confirmed:
-      description: Reserved for cases with sufficient static or dynamic evidence; never assign from a string match alone.
+      description: Reserved for sufficient static or dynamic evidence; never assign from a string match alone.
 
   call_chain_rules:
     - Build method-to-method edges from Smali invoke instructions.
