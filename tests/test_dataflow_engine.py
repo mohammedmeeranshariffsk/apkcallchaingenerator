@@ -219,3 +219,77 @@ def test_sink_evidence_records_conditional_guard():
     assert len(result.flows) == 1
     assert any(step.relation.value == "control_flow"
                for step in result.flows[0].evidence.steps)
+
+
+def test_instance_method_receiver_and_parameter_mapping_preserve_taint():
+    cursor_get = MethodReference(
+        "Landroid/database/Cursor;", "getString", "(I)Ljava/lang/String;"
+    )
+    relay = MethodReference(
+        "Lexample/Relay;", "passThrough", "(Ljava/lang/String;)Ljava/lang/String;"
+    )
+    output_write = MethodReference("Ljava/io/OutputStream;", "write", "([B)V")
+    caller = method(
+        "Lexample/Entry;", "run", "()V", ("public", "static"),
+        [
+            instruction("invoke-interface", "v0", "v1", line=10),
+            instruction("move-result-object", "v2", line=11),
+            instruction("invoke-virtual", "v4", "v2", line=12),
+            instruction("move-result-object", "v3", line=13),
+            instruction("invoke-virtual", "v5", "v3", line=14),
+            instruction("return-void", line=15),
+        ],
+        [
+            Invocation("invoke-interface", cursor_get, ("v0", "v1"), 10),
+            Invocation("invoke-virtual", relay, ("v4", "v2"), 12),
+            Invocation("invoke-virtual", output_write, ("v5", "v3"), 14),
+        ],
+    )
+    helper = method(
+        "Lexample/Relay;", "passThrough", "(Ljava/lang/String;)Ljava/lang/String;",
+        ("public",),
+        [instruction("return-object", "p1", line=5)],
+    )
+
+    result = analyze_source_to_sink((caller, helper), behaviour())
+
+    assert len(result.flows) == 1
+    assert any(step.relation.value == "argument"
+               for step in result.flows[0].evidence.steps)
+    assert any(step.relation.value == "return"
+               for step in result.flows[0].evidence.steps)
+
+
+def test_wide_arguments_do_not_shift_following_tainted_parameter():
+    cursor_get = MethodReference(
+        "Landroid/database/Cursor;", "getString", "(I)Ljava/lang/String;"
+    )
+    relay = MethodReference(
+        "Lexample/Relay;", "passWideAndString", "(JLjava/lang/String;)Ljava/lang/String;"
+    )
+    output_write = MethodReference("Ljava/io/OutputStream;", "write", "([B)V")
+    caller = method(
+        "Lexample/Entry;", "run", "()V", ("public", "static"),
+        [
+            instruction("invoke-interface", "v0", "v1", line=10),
+            instruction("move-result-object", "v5", line=11),
+            instruction("invoke-static", "v2", "v3", "v5", line=12),
+            instruction("move-result-object", "v6", line=13),
+            instruction("invoke-virtual", "v7", "v6", line=14),
+            instruction("return-void", line=15),
+        ],
+        [
+            Invocation("invoke-interface", cursor_get, ("v0", "v1"), 10),
+            Invocation("invoke-static", relay, ("v2", "v3", "v5"), 12),
+            Invocation("invoke-virtual", output_write, ("v7", "v6"), 14),
+        ],
+    )
+    helper = method(
+        "Lexample/Relay;", "passWideAndString", "(JLjava/lang/String;)Ljava/lang/String;",
+        ("public", "static"),
+        [instruction("return-object", "p2", line=5)],
+    )
+
+    result = analyze_source_to_sink((caller, helper), behaviour())
+
+    assert len(result.flows) == 1
