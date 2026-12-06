@@ -293,3 +293,48 @@ def test_wide_arguments_do_not_shift_following_tainted_parameter():
     result = analyze_source_to_sink((caller, helper), behaviour())
 
     assert len(result.flows) == 1
+
+
+def test_tainted_intent_extra_reaches_inter_component_broadcast_sink():
+    cursor_get = MethodReference(
+        "Landroid/database/Cursor;", "getString", "(I)Ljava/lang/String;"
+    )
+    put_extra = MethodReference(
+        "Landroid/content/Intent;", "putExtra",
+        "(Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;",
+    )
+    broadcast = MethodReference(
+        "Landroid/content/Context;", "sendBroadcast", "(Landroid/content/Intent;)V"
+    )
+    caller = method(
+        "Lexample/Entry;", "run", "()V", ("public", "static"),
+        [
+            instruction("invoke-interface", "v0", "v1", line=10),
+            instruction("move-result-object", "v2", line=11),
+            instruction("invoke-virtual", "v3", "v4", "v2", line=12),
+            instruction("move-result-object", "v3", line=13),
+            instruction("invoke-virtual", "v5", "v3", line=14),
+            instruction("return-void", line=15),
+        ],
+        [
+            Invocation("invoke-interface", cursor_get, ("v0", "v1"), 10),
+            Invocation("invoke-virtual", put_extra, ("v3", "v4", "v2"), 12),
+            Invocation("invoke-virtual", broadcast, ("v5", "v3"), 14),
+        ],
+    )
+    behaviour_with_ipc = Behaviour(
+        "ipc_exposure", "IPC exposure", "test",
+        IndicatorGroup(apis=(ApiIndicator(cursor_get.class_descriptor, ("getString",), True),)),
+        IndicatorGroup(apis=(ApiIndicator(
+            put_extra.class_descriptor, ("putExtra",), True, (), (), True
+        ),)),
+        IndicatorGroup(apis=(ApiIndicator(
+            broadcast.class_descriptor, ("sendBroadcast",), False, (0,)
+        ),)),
+        IndicatorGroup(),
+    )
+
+    result = analyze_source_to_sink((caller,), behaviour_with_ipc)
+
+    assert len(result.flows) == 1
+    assert result.flows[0].evidence.sink.location.line_number == 14
