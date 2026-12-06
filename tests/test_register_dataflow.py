@@ -151,7 +151,7 @@ def test_taint_survives_conditional_branch_join_when_other_branch_overwrites(tmp
         "    if-eqz v1, :cond_fallback\n"
         "    goto :join\n"
         "    :cond_fallback\n"
-        "    const-string v1, \\"fallback\\"\n"
+        "    const-string v1, \"fallback\"\n"
         "    :join\n"
         "    invoke-static {v1}, Lexample/Sink;->send(Ljava/lang/String;)V\n"
         "    return-void",
