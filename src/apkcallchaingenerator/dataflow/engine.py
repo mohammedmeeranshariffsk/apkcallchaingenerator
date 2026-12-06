@@ -421,8 +421,11 @@ def analyze_source_to_sink(methods: Iterable[MethodDefinition], behaviour: Behav
         changed = False
         iteration += 1
         for reference, method in definitions.items():
+            heap_revision = heap.revision
             state = _analyze_method(method, entry_taints[reference], return_summaries,
                                     definitions, behaviour, heap)
+            if heap.revision != heap_revision:
+                changed = True
             old = states.get(reference)
             before_return = len(return_summaries[reference])
             return_summaries[reference].update(state.returned)
