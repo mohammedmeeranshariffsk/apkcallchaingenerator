@@ -44,6 +44,13 @@ behaviours:
         - class: Ljava/lang/StringBuilder;
           methods: [toString]
           return_tainted: true
+        - class: Ljava/lang/StringBuffer;
+          methods: [append]
+          return_tainted: true
+          mutates_receiver: true
+        - class: Ljava/lang/StringBuffer;
+          methods: [toString]
+          return_tainted: true
         - class: Ljava/lang/String;
           methods: [concat]
           return_tainted: true
