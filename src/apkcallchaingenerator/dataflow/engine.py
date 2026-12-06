@@ -292,7 +292,15 @@ def _analyze_method(method, entry_taint, return_summaries, definitions, behaviou
                 except ValueError:
                     result.unresolved.add(f"{method.method.name}@{item.line_number}: argument mapping failed for {target}")
             elif all_origins and target not in definitions:
-                result.unresolved.add(f"{method.method.name}@{item.line_number}: external call {target}")
+                has_summary = (
+                    source is not None or transform is not None or sink is not None
+                    or (_is_collection_api(invocation)
+                        and target.name in (_COLLECTION_PUT | _COLLECTION_GET))
+                )
+                if not has_summary:
+                    result.unresolved.add(
+                        f"{method.method.name}@{item.line_number}: external call {target}"
+                    )
 
             if receiver and transform and transform.mutates_receiver and transform_origins:
                 next_state[receiver] = next_state.get(receiver, frozenset()) | transform_origins
