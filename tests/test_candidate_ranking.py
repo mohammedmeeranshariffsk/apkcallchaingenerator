@@ -69,3 +69,32 @@ def test_ranks_routes_using_transformations_and_supporting_indicators():
 
 def test_empty_input_returns_no_groups():
     assert group_and_rank_candidate_paths(()) == ()
+
+
+def test_dataflow_evidence_ranks_supported_route_above_indicator_only_route():
+    from apkcallchaingenerator.dataflow.evidence import (
+        DataFlowEvidence, EvidenceLocation, EvidenceStep, FlowRelation,
+    )
+
+    reader = MethodReference("Lapp/Reader;", "read", "()V")
+    sender = MethodReference("Lapp/Sender;", "send", "()V")
+    route = _path((reader, sender), 10, 40)
+    source_step = EvidenceStep(
+        "source", FlowRelation.SOURCE,
+        EvidenceLocation("sample.smali", reader.class_descriptor, reader.name,
+                         reader.descriptor, 10),
+        "source",
+    )
+    sink_step = EvidenceStep(
+        "sink", FlowRelation.SINK,
+        EvidenceLocation("sample.smali", sender.class_descriptor, sender.name,
+                         sender.descriptor, 40),
+        "sink",
+    )
+    evidence = DataFlowEvidence("test", source_step, sink_step, (source_step, sink_step))
+
+    groups = group_and_rank_candidate_paths((route,), data_flow_evidence=(evidence,))
+
+    assert groups[0].dataflow_supported
+    assert groups[0].evidence == (evidence,)
+    assert dict(groups[0].score_breakdown)["verified_data_flow_evidence"] == 60
