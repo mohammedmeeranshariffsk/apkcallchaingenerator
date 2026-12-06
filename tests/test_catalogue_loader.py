@@ -1,0 +1,60 @@
+from pathlib import Path
+
+import pytest
+
+from apkcallchaingenerator.catalogue import CatalogueError, load_catalogue
+
+
+REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_loads_repository_behaviour_catalogue():
+    catalogue = load_catalogue(
+        REPOSITORY_ROOT / "config" / "behaviour_catalogue.yaml"
+    )
+
+    assert catalogue.version == 1
+    assert "sms_exfiltration" in catalogue.behaviours
+
+
+def test_sms_exfiltration_indicators_are_accessible():
+    behaviour = load_catalogue().behaviours["sms_exfiltration"]
+
+    assert "android.permission.READ_SMS" in behaviour.sources.permissions
+    assert any(
+        indicator.value == "content://sms/inbox"
+        for indicator in behaviour.sources.strings
+    )
+    assert any(
+        api.class_descriptor == "Landroid/content/ContentResolver;"
+        and "query" in api.methods
+        for api in behaviour.sources.apis
+    )
+    assert any(
+        api.class_descriptor == "Ljava/io/OutputStream;"
+        and "write" in api.methods
+        for api in behaviour.sinks.apis
+    )
+
+
+def test_empty_transformations_are_valid():
+    behaviour = load_catalogue().behaviours["sms_deletion_or_tampering"]
+
+    assert behaviour.transformations.apis == ()
+    assert behaviour.transformations.strings == ()
+
+
+def test_missing_catalogue_raises_clear_error(tmp_path):
+    with pytest.raises(CatalogueError, match="not found"):
+        load_catalogue(tmp_path / "missing.yaml")
+
+
+def test_invalid_yaml_structure_is_rejected(tmp_path):
+    invalid_catalogue = tmp_path / "invalid.yaml"
+    invalid_catalogue.write_text(
+        "version: 1\nbehaviours: []\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(CatalogueError, match="behaviours must be a YAML mapping"):
+        load_catalogue(invalid_catalogue)
