@@ -1,4 +1,4 @@
-"""Load and validate external Android tool paths from YAML."""
+"""Load and validate the Apktool JAR path from YAML."""
 
 from __future__ import annotations
 
@@ -10,13 +10,12 @@ import yaml
 
 
 class ToolConfigError(ValueError):
-    """Raised when tool configuration is missing, malformed, or unusable."""
+    """Raised when the Apktool configuration is missing or invalid."""
 
 
 @dataclass(frozen=True)
 class ToolPaths:
     apktool_jar: Path
-    jadx_cli: Path
 
 
 def _default_config_path() -> Path:
@@ -24,7 +23,7 @@ def _default_config_path() -> Path:
 
 
 def load_tool_paths(path: str | Path | None = None) -> ToolPaths:
-    """Load configured executable paths without requiring the tools to exist yet."""
+    """Load the configured Apktool JAR path."""
     config_path = Path(path) if path is not None else _default_config_path()
     if not config_path.is_file():
         raise ToolConfigError(f"Tool configuration not found: {config_path}")
@@ -38,34 +37,17 @@ def load_tool_paths(path: str | Path | None = None) -> ToolPaths:
     if not isinstance(raw_config, dict):
         raise ToolConfigError("Tool configuration must be a YAML mapping.")
 
-    parsed: dict[str, Path] = {}
-    for key in ("apktool_jar", "jadx_cli"):
-        value = raw_config.get(key)
-        if not isinstance(value, str) or not value.strip():
-            raise ToolConfigError(f"tool_paths.{key} must be a non-empty path string.")
-        parsed[key] = Path(value).expanduser()
+    value = raw_config.get("apktool_jar")
+    if not isinstance(value, str) or not value.strip():
+        raise ToolConfigError("tool_paths.apktool_jar must be a non-empty path string.")
 
-    if parsed["apktool_jar"].suffix.lower() != ".jar":
+    apktool_jar = Path(value).expanduser()
+    if apktool_jar.suffix.lower() != ".jar":
         raise ToolConfigError("tool_paths.apktool_jar must point to a .jar file.")
-    if parsed["jadx_cli"].suffix.lower() not in {".bat", ".cmd", ".sh"}:
-        raise ToolConfigError(
-            "tool_paths.jadx_cli must point to a command-line script "
-            "(.bat, .cmd, or .sh), not the JADX GUI launcher."
-        )
-
-    return ToolPaths(**parsed)
+    return ToolPaths(apktool_jar=apktool_jar)
 
 
 def validate_tool_paths(paths: ToolPaths) -> None:
-    """Raise a clear error when either configured tool path does not exist."""
-    missing = [
-        f"{name}: {path}"
-        for name, path in (
-            ("Apktool JAR", paths.apktool_jar),
-            ("JADX CLI", paths.jadx_cli),
-        )
-        if not path.is_file()
-    ]
-    if missing:
-        details = "\n".join(missing)
-        raise ToolConfigError(f"Configured Android tool file(s) not found:\n{details}")
+    """Raise a clear error when the configured Apktool JAR does not exist."""
+    if not paths.apktool_jar.is_file():
+        raise ToolConfigError(f"Apktool JAR not found: {paths.apktool_jar}")
