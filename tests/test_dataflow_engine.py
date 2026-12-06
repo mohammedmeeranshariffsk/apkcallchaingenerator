@@ -338,3 +338,37 @@ def test_tainted_intent_extra_reaches_inter_component_broadcast_sink():
 
     assert len(result.flows) == 1
     assert result.flows[0].evidence.sink.location.line_number == 14
+
+
+def test_static_field_propagation_reaches_sink_across_methods():
+    cursor_get = MethodReference(
+        "Landroid/database/Cursor;", "getString", "(I)Ljava/lang/String;"
+    )
+    output_write = MethodReference("Ljava/io/OutputStream;", "write", "([B)V")
+    reader = method(
+        "Lexample/Reader;", "send", "()V", ("public", "static"),
+        [
+            instruction("sget-object", "v1", "Lexample/State;->payload:Ljava/lang/String;", line=20),
+            instruction("invoke-virtual", "v2", "v1", line=21),
+            instruction("return-void", line=22),
+        ],
+        [Invocation("invoke-virtual", output_write, ("v2", "v1"), 21)],
+    )
+    writer = method(
+        "Lexample/Writer;", "collect", "()V", ("public", "static"),
+        [
+            instruction("invoke-interface", "v0", "v3", line=5),
+            instruction("move-result-object", "v4", line=6),
+            instruction("sput-object", "v4", "Lexample/State;->payload:Ljava/lang/String;", line=7),
+            instruction("return-void", line=8),
+        ],
+        [Invocation("invoke-interface", cursor_get, ("v0", "v3"), 5)],
+    )
+
+    result = analyze_source_to_sink((reader, writer), behaviour())
+
+    assert len(result.flows) == 1
+    relations = {step.relation.value for step in result.flows[0].evidence.steps}
+    assert "field_write" in relations
+    assert "field_read" in relations
+    assert result.iterations >= 2
