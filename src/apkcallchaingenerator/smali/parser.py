@@ -58,6 +58,7 @@ class MethodDefinition:
     instructions: tuple[SmaliInstruction, ...] = field(default_factory=tuple)
     switch_payloads: tuple[tuple[str, tuple[str, ...]], ...] = ()
     exception_regions: tuple[tuple[str, str, str], ...] = ()
+    register_count: int | None = None
 
 
 def _split_registers(value: str) -> tuple[str, ...]:
@@ -82,6 +83,7 @@ def parse_smali_file(path: str | Path, relative_to: str | Path | None = None) ->
     current_switch_payloads: dict[str, list[str]] = {}
     current_exception_regions: list[tuple[str, str, str]] = []
     active_switch_payload: str | None = None
+    current_register_count: int | None = None
 
     try:
         display_path = (source.relative_to(relative_to).as_posix() if relative_to else source.as_posix())
@@ -113,6 +115,7 @@ def parse_smali_file(path: str | Path, relative_to: str | Path | None = None) ->
                 current_switch_payloads = {}
                 current_exception_regions = []
                 active_switch_payload = None
+                current_register_count = None
             continue
 
         if line.strip() == ".end method":
@@ -129,6 +132,7 @@ def parse_smali_file(path: str | Path, relative_to: str | Path | None = None) ->
                         for label, targets in current_switch_payloads.items()
                     ),
                     exception_regions=tuple(current_exception_regions),
+                    register_count=current_register_count,
                 )
             )
             current_method = None
@@ -139,6 +143,7 @@ def parse_smali_file(path: str | Path, relative_to: str | Path | None = None) ->
             current_switch_payloads = {}
             current_exception_regions = []
             active_switch_payload = None
+            current_register_count = None
             continue
 
         stripped = line.strip()
@@ -151,6 +156,32 @@ def parse_smali_file(path: str | Path, relative_to: str | Path | None = None) ->
             current_instructions.append(
                 SmaliInstruction(opcode="label", operands=(stripped,), line_number=line_number)
             )
+            continue
+        register_match = re.match(r"^\\.(locals|registers)\\s+(\\d+)$", stripped)
+        if register_match:
+            count = int(register_match.group(2))
+            if register_match.group(1) == "registers":
+                current_register_count = count
+            else:
+                descriptor = current_method.descriptor
+                params = descriptor[descriptor.index("(") + 1:descriptor.index(")")]
+                words = 0
+                pos = 0
+                while pos < len(params):
+                    is_array = False
+                    while pos < len(params) and params[pos] == "[":
+                        is_array = True
+                        pos += 1
+                    kind = params[pos]
+                    if kind == "L":
+                        pos = params.index(";", pos) + 1
+                        words += 1
+                    else:
+                        pos += 1
+                        words += 2 if kind in "JD" and not is_array else 1
+                if "static" not in current_flags:
+                    words += 1
+                current_register_count = count + words
             continue
         if stripped.startswith(".catch"):
             catch_match = re.search(
