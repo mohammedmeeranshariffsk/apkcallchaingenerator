@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass
 from enum import Enum
-from typing import Any
+from typing import Any, Iterable
 
 from apkcallchaingenerator.smali.parser import MethodDefinition, MethodReference
 
@@ -82,7 +82,7 @@ class EvidenceSnippet:
 
 
 def extract_relevant_instructions(
-    methods: Any,
+    methods: Iterable[MethodDefinition],
     evidence: DataFlowEvidence,
     *,
     context_instructions: int = 2,
