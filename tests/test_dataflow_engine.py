@@ -372,3 +372,30 @@ def test_static_field_propagation_reaches_sink_across_methods():
     assert "field_write" in relations
     assert "field_read" in relations
     assert result.iterations >= 2
+
+
+def test_array_store_and_load_preserve_tainted_value():
+    cursor_get = MethodReference(
+        "Landroid/database/Cursor;", "getString", "(I)Ljava/lang/String;"
+    )
+    output_write = MethodReference("Ljava/io/OutputStream;", "write", "([B)V")
+    caller = method(
+        "Lexample/Entry;", "run", "()V", ("public", "static"),
+        [
+            instruction("invoke-interface", "v0", "v1", line=10),
+            instruction("move-result-object", "v2", line=11),
+            instruction("new-array", "v3", "v6", "[Ljava/lang/String;", line=12),
+            instruction("aput-object", "v2", "v3", "v4", line=13),
+            instruction("aget-object", "v5", "v3", "v4", line=14),
+            instruction("invoke-virtual", "v7", "v5", line=15),
+            instruction("return-void", line=16),
+        ],
+        [
+            Invocation("invoke-interface", cursor_get, ("v0", "v1"), 10),
+            Invocation("invoke-virtual", output_write, ("v7", "v5"), 15),
+        ],
+    )
+
+    result = analyze_source_to_sink((caller,), behaviour())
+
+    assert len(result.flows) == 1
