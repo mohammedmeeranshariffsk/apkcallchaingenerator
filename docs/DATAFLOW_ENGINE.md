@@ -70,7 +70,8 @@ Every evidence step retains the Smali file, class descriptor, method name, metho
 
 ## Current limitations
 
-- Heap analysis is conservative and does not yet implement full points-to analysis. Static fields and same-register instance receivers are tracked; object aliases and interprocedural object identity can still be missed.
+- Interprocedural summaries are context-insensitive: taint from multiple callsites is joined at a method's parameter and return summary. This can over-approximate a particular callsite.
+- Heap analysis does not yet implement full points-to analysis. Static fields and same-register instance receivers are tracked; object aliases and interprocedural object identity can still be missed.
 - Collection and array summaries aggregate values for a container rather than preserving precise key/index relationships. This can over-approximate a read.
 - Reflection, JNI/native code, Android framework internals, callbacks, asynchronous scheduling, and implicit flows are not resolved.
 - Exception regions and switch payloads are parsed, but uncommon Smali assembler constructs may require additional parser coverage.
