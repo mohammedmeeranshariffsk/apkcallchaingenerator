@@ -30,7 +30,9 @@ def _parameter_widths(descriptor: str) -> tuple[int, ...]:
     widths: list[int] = []
     index = 0
     while index < len(value):
+        is_array = False
         while index < len(value) and value[index] == "[":
+            is_array = True
             index += 1
         if index >= len(value):
             raise ValueError(f"Invalid parameter descriptor: {descriptor}")
@@ -46,7 +48,7 @@ def _parameter_widths(descriptor: str) -> tuple[int, ...]:
             widths.append(1)
         elif kind in "JD":
             index += 1
-            widths.append(2)
+            widths.append(1 if is_array else 2)
         else:
             raise ValueError(f"Unsupported parameter descriptor: {descriptor}")
     return tuple(widths)
