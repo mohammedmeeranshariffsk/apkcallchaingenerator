@@ -23,7 +23,7 @@ def test_loads_paths_from_explicit_config(tmp_path):
     jadx.touch()
     config = tmp_path / "tools.yaml"
     config.write_text(
-        f'apktool_jar: "{apktool}"\njadx_cli: "{jadx}"\n',
+        f"apktool_jar: '{apktool}'\njadx_cli: '{jadx}'\n",
         encoding="utf-8",
     )
 
