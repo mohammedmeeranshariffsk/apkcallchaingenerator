@@ -208,14 +208,20 @@ def _analyze_method(method, entry_taint, return_summaries, definitions, behaviou
             transform_origins = all_origins | (
                 state.get(receiver, frozenset()) if receiver is not None else frozenset()
             )
-            if transform and transform.return_tainted and transform_origins:
+            if transform and (transform.return_tainted or transform.mutates_receiver) and transform_origins:
                 step_id = f"{method.smali_file}:{item.line_number}:transform"
                 result.steps[step_id] = _step(
                     method, item, step_id, FlowRelation.TRANSFORMATION,
                     f"Configured transformation {target.class_descriptor}->{target.name}",
                     transform_origins, regs,
                 )
-                tainted_returns[item.line_number] = transform_origins | {step_id}
+                if transform.return_tainted:
+                    tainted_returns[item.line_number] = transform_origins | {step_id}
+                if receiver is not None and transform.mutates_receiver:
+                    next_state[receiver] = next_state.get(receiver, frozenset()) | transform_origins
+                    return_type = target.descriptor.split(")", 1)[-1]
+                    if return_type == target.class_descriptor:
+                        tainted_returns[item.line_number] = transform_origins | {step_id}
 
             if _is_collection_api(invocation) and target.name in _COLLECTION_PUT and receiver and all_origins:
                 heap.store_collection(receiver, True, origins=all_origins)
@@ -309,11 +315,7 @@ def _analyze_method(method, entry_taint, return_summaries, definitions, behaviou
                         f"{method.method.name}@{item.line_number}: external call {target}"
                     )
 
-            if receiver and transform and transform.mutates_receiver and transform_origins:
-                next_state[receiver] = next_state.get(receiver, frozenset()) | transform_origins
-                return_type = target.descriptor.split(")", 1)[-1]
-                if return_type == target.class_descriptor:
-                    tainted_returns[item.line_number] = transform_origins
+
 
         elif op in _MOVE_RESULTS and operands:
             destination = operands[0].strip()
