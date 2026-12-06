@@ -65,7 +65,7 @@ def parse_smali_file(path: str | Path, relative_to: str | Path | None = None) ->
     current_invocations: list[Invocation] = []
 
     try:
-        display_path = str(source.relative_to(relative_to)) if relative_to else str(source)
+        display_path = (source.relative_to(relative_to).as_posix() if relative_to else source.as_posix())
     except ValueError:
         display_path = str(source)
 
