@@ -86,7 +86,7 @@ def test_missing_catalogue_raises_clear_error(tmp_path):
 def test_invalid_yaml_structure_is_rejected(tmp_path):
     invalid_catalogue = tmp_path / "invalid.yaml"
     invalid_catalogue.write_text(
-        "version: 1\\nbehaviours: []\\n",
+        "version: 1\nbehaviours: []\n",
         encoding="utf-8",
     )
 
