@@ -1,19 +1,22 @@
-"""Extract method definitions and invoke instructions from Apktool Smali output."""
+"""Extract method definitions, instructions, and invocations from Smali."""
 
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 
-_CLASS_RE = re.compile(r"^\s*\.class\s+(?:[\w-]+\s+)*(L[^;]+;)\s*$")
+_CLASS_RE = re.compile(r"^\\s*\\.class\\s+(?:[\\w-]+\\s+)*(L[^;]+;)\\s*$")
 _METHOD_RE = re.compile(
-    r"^\s*\.method\s+(?P<flags>.*?)\s+(?P<name>[^\s(]+)(?P<descriptor>\(.*\).+)\s*$"
+    r"^\\s*\\.method\\s+(?P<flags>.*?)\\s+(?P<name>[^\\s(]+)(?P<descriptor>\\(.*\\).+)\\s*$"
 )
 _INVOKE_RE = re.compile(
-    r"^\s*(?P<opcode>invoke-[\w/-]+)\s+\{(?P<registers>[^}]*)\},\s*"
-    r"(?P<owner>L[^;]+;)->(?P<name>[^\s(]+)(?P<descriptor>\(.*\).+)\s*$"
+    r"^\\s*(?P<opcode>invoke-[\\w/-]+)\\s+\\{(?P<registers>[^}]*)\\},\\s*"
+    r"(?P<owner>L[^;]+;)->(?P<name>[^\\s(]+)(?P<descriptor>\\(.*\\).+)\\s*$"
+)
+_INSTRUCTION_RE = re.compile(
+    r"^\\s*(?P<opcode>[a-z][\\w/-]*)\\s+(?P<operands>[^#]+?)\\s*(?:#.*)?$"
 )
 
 
@@ -37,12 +40,22 @@ class Invocation:
 
 
 @dataclass(frozen=True)
+class SmaliInstruction:
+    """One executable Smali instruction with its comma-separated operands."""
+
+    opcode: str
+    operands: tuple[str, ...]
+    line_number: int
+
+
+@dataclass(frozen=True)
 class MethodDefinition:
     method: MethodReference
     access_flags: tuple[str, ...]
     smali_file: str
     start_line: int
     invocations: tuple[Invocation, ...]
+    instructions: tuple[SmaliInstruction, ...] = field(default_factory=tuple)
 
 
 def _split_registers(value: str) -> tuple[str, ...]:
@@ -50,7 +63,7 @@ def _split_registers(value: str) -> tuple[str, ...]:
 
 
 def parse_smali_file(path: str | Path, relative_to: str | Path | None = None) -> tuple[MethodDefinition, ...]:
-    """Parse one Smali file, preserving method owners and invocation locations."""
+    """Parse one Smali file, preserving instructions and invocation locations."""
     source = Path(path)
     try:
         lines = source.read_text(encoding="utf-8", errors="replace").splitlines()
@@ -63,6 +76,7 @@ def parse_smali_file(path: str | Path, relative_to: str | Path | None = None) ->
     current_flags: tuple[str, ...] = ()
     current_start = 0
     current_invocations: list[Invocation] = []
+    current_instructions: list[SmaliInstruction] = []
 
     try:
         display_path = (source.relative_to(relative_to).as_posix() if relative_to else source.as_posix())
@@ -90,6 +104,7 @@ def parse_smali_file(path: str | Path, relative_to: str | Path | None = None) ->
                 current_flags = tuple(method_match.group("flags").split())
                 current_start = line_number
                 current_invocations = []
+                current_instructions = []
             continue
 
         if line.strip() == ".end method":
@@ -100,12 +115,18 @@ def parse_smali_file(path: str | Path, relative_to: str | Path | None = None) ->
                     smali_file=display_path,
                     start_line=current_start,
                     invocations=tuple(current_invocations),
+                    instructions=tuple(current_instructions),
                 )
             )
             current_method = None
             current_flags = ()
             current_start = 0
             current_invocations = []
+            current_instructions = []
+            continue
+
+        stripped = line.strip()
+        if not stripped or stripped.startswith(("#", ".", ":")):
             continue
 
         invoke_match = _INVOKE_RE.match(line)
@@ -119,6 +140,16 @@ def parse_smali_file(path: str | Path, relative_to: str | Path | None = None) ->
                         descriptor=invoke_match.group("descriptor"),
                     ),
                     registers=_split_registers(invoke_match.group("registers")),
+                    line_number=line_number,
+                )
+            )
+
+        instruction_match = _INSTRUCTION_RE.match(line)
+        if instruction_match:
+            current_instructions.append(
+                SmaliInstruction(
+                    opcode=instruction_match.group("opcode"),
+                    operands=_split_registers(instruction_match.group("operands")),
                     line_number=line_number,
                 )
             )
