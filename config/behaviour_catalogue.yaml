@@ -166,8 +166,32 @@ behaviours:
         - class: Ljavax/crypto/Cipher;
           methods: [doFinal]
           return_tainted: true
+        - class: Ljava/net/URLEncoder;
+          methods: [encode]
+          return_tainted: true
+        - class: Ljava/net/URLDecoder;
+          methods: [decode]
+          return_tainted: true
         - class: Ljava/lang/String;
-          methods: [concat]
+          methods: [valueOf, format, concat]
+          return_tainted: true
+        - class: Ljava/security/MessageDigest;
+          methods: [update]
+          mutates_receiver: true
+        - class: Ljava/security/MessageDigest;
+          methods: [digest]
+          return_tainted: true
+        - class: Ljavax/crypto/Mac;
+          methods: [update]
+          mutates_receiver: true
+        - class: Ljavax/crypto/Mac;
+          methods: [doFinal]
+          return_tainted: true
+        - class: Ljava/io/ByteArrayOutputStream;
+          methods: [write]
+          mutates_receiver: true
+        - class: Ljava/io/ByteArrayOutputStream;
+          methods: [toByteArray, toString]
           return_tainted: true
         - class: Ljava/lang/StringBuilder;
           methods: [append]
