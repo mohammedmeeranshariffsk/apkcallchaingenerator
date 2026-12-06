@@ -89,7 +89,28 @@ def _merge(states):
 def _analyze_method(method, entry_taint, return_summaries, definitions, behaviour, heap):
     instructions = method.instructions
     invocations = {item.line_number: item for item in method.invocations}
-    cfg = build_control_flow_graph(instructions)
+    label_indexes = {
+        item.operands[0]: index
+        for index, item in enumerate(instructions)
+        if item.opcode == "label" and item.operands
+    }
+    payloads = dict(method.switch_payloads)
+    switch_targets = {}
+    for index, item in enumerate(instructions):
+        if item.opcode in {"packed-switch", "sparse-switch"} and item.operands:
+            switch_targets[index] = payloads.get(item.operands[-1], ())
+    exception_edges = defaultdict(list)
+    for start_label, end_label, handler_label in method.exception_regions:
+        start_index = label_indexes.get(start_label)
+        end_index = label_indexes.get(end_label)
+        if start_index is None or end_index is None:
+            continue
+        for protected_index in range(start_index + 1, end_index):
+            if instructions[protected_index].opcode != "label":
+                exception_edges[protected_index].append(handler_label)
+    cfg = build_control_flow_graph(
+        instructions, switch_targets=switch_targets, exception_edges=exception_edges
+    )
     result = _MethodState()
     if cfg.entry is None:
         return result
