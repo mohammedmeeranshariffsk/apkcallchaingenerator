@@ -49,7 +49,7 @@ class _MethodState:
     returned: frozenset[str] = frozenset()
     steps: dict[str, EvidenceStep] = field(default_factory=dict)
     sink_sources: dict[str, tuple[EvidenceStep, frozenset[str]]] = field(default_factory=dict)
-    callee_inputs: dict[MethodReference, set[str]] = field(default_factory=dict)
+    callee_inputs: dict[MethodReference, dict[str, set[str]]] = field(default_factory=dict)
     unresolved: set[str] = field(default_factory=set)
 
 
@@ -105,7 +105,7 @@ def _analyze_method(method, entry_taint, return_summaries, definitions, behaviou
         queued.discard(index)
         state = _merge(outgoing[p] for p in cfg.predecessors[index]) if index != cfg.entry else {}
         if index == cfg.entry and entry_taint:
-            entry = {reg: frozenset({"entry:" + method.method.name}) for reg in entry_taint}
+            entry = {reg: frozenset(origins) for reg, origins in entry_taint.items()}
             state = _merge((state, entry))
         incoming[index] = state
         item = instructions[index]
@@ -188,17 +188,17 @@ def _analyze_method(method, entry_taint, return_summaries, definitions, behaviou
                             state.get(register, frozenset()) for register in binding.caller_registers
                         ))
                         if bound_origins:
-                            result.callee_inputs.setdefault(target, set()).update(binding.callee_registers)
+                            callee_map = result.callee_inputs.setdefault(target, {})
+                            for callee_register in binding.callee_registers:
+                                callee_map.setdefault(callee_register, set()).update(bound_origins)
                             step_id = f"{method.smali_file}:{item.line_number}:arg:{binding.parameter_index}"
                             result.steps[step_id] = _step(
                                 method, item, step_id, FlowRelation.ARGUMENT,
                                 f"Tainted value passed to parameter {binding.parameter_index}",
                                 bound_origins, binding.caller_registers,
                             )
-                        if return_summaries.get(target, False):
-                            tainted_returns[item.line_number] = bound_origins or frozenset(
-                                {"return:" + target.name}
-                            )
+                        if return_summaries.get(target):
+                            tainted_returns[item.line_number] = frozenset(return_summaries[target])
                 except ValueError:
                     result.unresolved.add(f"{method.method.name}@{item.line_number}: argument mapping failed for {target}")
             elif all_origins and target not in definitions:
@@ -309,8 +309,8 @@ def analyze_source_to_sink(methods: Iterable[MethodDefinition], behaviour: Behav
                            *, max_iterations: int = 50) -> SourceToSinkResult:
     """Compute a bounded fixed point over method parameters, returns, and heap."""
     definitions = {method.method: method for method in methods}
-    entry_taints = defaultdict(set)
-    return_summaries = defaultdict(bool)
+    entry_taints = defaultdict(dict)
+    return_summaries = defaultdict(set)
     heap = HeapTaint()
     states = {}
     unresolved = set()
@@ -324,14 +324,16 @@ def analyze_source_to_sink(methods: Iterable[MethodDefinition], behaviour: Behav
             state = _analyze_method(method, entry_taints[reference], return_summaries,
                                     definitions, behaviour, heap)
             old = states.get(reference)
-            if state.returned and not return_summaries[reference]:
-                return_summaries[reference] = True
+            before_return = len(return_summaries[reference])
+            return_summaries[reference].update(state.returned)
+            if len(return_summaries[reference]) != before_return:
                 changed = True
-            for callee, registers in state.callee_inputs.items():
-                before = len(entry_taints[callee])
-                entry_taints[callee].update(registers)
-                if len(entry_taints[callee]) != before:
-                    changed = True
+            for callee, register_origins in state.callee_inputs.items():
+                for register, origins in register_origins.items():
+                    before = len(entry_taints[callee].get(register, set()))
+                    entry_taints[callee].setdefault(register, set()).update(origins)
+                    if len(entry_taints[callee][register]) != before:
+                        changed = True
             states[reference] = state
             unresolved.update(state.unresolved)
 
