@@ -1,0 +1,159 @@
+from apkcallchaingenerator.catalogue.loader import ApiIndicator, Behaviour, IndicatorGroup
+from apkcallchaingenerator.dataflow.engine import analyze_source_to_sink
+from apkcallchaingenerator.smali.parser import (
+    Invocation, MethodDefinition, MethodReference, SmaliInstruction,
+)
+
+
+def instruction(opcode, *operands, line):
+    return SmaliInstruction(opcode, tuple(operands), line)
+
+
+def method(owner, name, descriptor, flags, instructions, invocations=()):
+    return MethodDefinition(
+        MethodReference(owner, name, descriptor), tuple(flags),
+        owner.strip("L;") + ".smali", 1, tuple(invocations), tuple(instructions),
+    )
+
+
+def behaviour():
+    return Behaviour(
+        key="test_sensitive_flow",
+        title="Sensitive data flow",
+        description="Synthetic test behaviour",
+        sources=IndicatorGroup(apis=(
+            ApiIndicator("Landroid/database/Cursor;", ("getString",), True),
+        )),
+        transformations=IndicatorGroup(apis=(
+            ApiIndicator("Lexample/Codec;", ("encode",), True),
+        )),
+        sinks=IndicatorGroup(apis=(
+            ApiIndicator("Ljava/io/OutputStream;", ("write",), False, (0,)),
+        )),
+        supporting_indicators=IndicatorGroup(),
+    )
+
+
+def test_source_to_sink_across_static_method_argument_and_return():
+    cursor_get = MethodReference(
+        "Landroid/database/Cursor;", "getString", "(I)Ljava/lang/String;"
+    )
+    relay = MethodReference(
+        "Lexample/Relay;", "passThrough", "(Ljava/lang/String;)Ljava/lang/String;"
+    )
+    output_write = MethodReference("Ljava/io/OutputStream;", "write", "([B)V")
+    caller = method(
+        "Lexample/Entry;", "run", "()V", ("public", "static"),
+        [
+            instruction("invoke-interface", "v0", "v1", line=10),
+            instruction("move-result-object", "v2", line=11),
+            instruction("invoke-static", "v2", line=12),
+            instruction("move-result-object", "v3", line=13),
+            instruction("invoke-virtual", "v4", "v3", line=14),
+            instruction("return-void", line=15),
+        ],
+        [
+            Invocation("invoke-interface", cursor_get, ("v0", "v1"), 10),
+            Invocation("invoke-static", relay, ("v2",), 12),
+            Invocation("invoke-virtual", output_write, ("v4", "v3"), 14),
+        ],
+    )
+    helper = method(
+        "Lexample/Relay;", "passThrough", "(Ljava/lang/String;)Ljava/lang/String;",
+        ("public", "static"),
+        [instruction("return-object", "p0", line=5)],
+    )
+
+    result = analyze_source_to_sink((caller, helper), behaviour())
+
+    assert len(result.flows) == 1
+    assert result.flows[0].classification == "data_flow_supported"
+    assert result.flows[0].evidence.source.location.line_number == 10
+    assert result.flows[0].evidence.sink.location.line_number == 14
+    assert result.iterations <= 50
+
+
+def test_source_and_sink_api_presence_without_tainted_sink_argument_is_not_a_flow():
+    cursor_get = MethodReference(
+        "Landroid/database/Cursor;", "getString", "(I)Ljava/lang/String;"
+    )
+    output_write = MethodReference("Ljava/io/OutputStream;", "write", "([B)V")
+    caller = method(
+        "Lexample/Entry;", "run", "()V", ("public", "static"),
+        [
+            instruction("invoke-interface", "v0", "v1", line=10),
+            instruction("move-result-object", "v2", line=11),
+            instruction("const/4", "v3", "0x0", line=12),
+            instruction("invoke-virtual", "v4", "v3", line=13),
+            instruction("return-void", line=14),
+        ],
+        [
+            Invocation("invoke-interface", cursor_get, ("v0", "v1"), 10),
+            Invocation("invoke-virtual", output_write, ("v4", "v3"), 13),
+        ],
+    )
+
+    result = analyze_source_to_sink((caller,), behaviour())
+
+    assert result.source_count == 1
+    assert result.sink_count == 0
+    assert result.flows == ()
+
+
+def test_field_store_and_load_preserve_source_provenance():
+    cursor_get = MethodReference(
+        "Landroid/database/Cursor;", "getString", "(I)Ljava/lang/String;"
+    )
+    output_write = MethodReference("Ljava/io/OutputStream;", "write", "([B)V")
+    caller = method(
+        "Lexample/Entry;", "run", "()V", ("public", "static"),
+        [
+            instruction("invoke-interface", "v0", "v1", line=10),
+            instruction("move-result-object", "v2", line=11),
+            instruction("sput-object", "v2", "Lexample/State;->value:Ljava/lang/String;", line=12),
+            instruction("sget-object", "v3", "Lexample/State;->value:Ljava/lang/String;", line=13),
+            instruction("invoke-virtual", "v4", "v3", line=14),
+            instruction("return-void", line=15),
+        ],
+        [
+            Invocation("invoke-interface", cursor_get, ("v0", "v1"), 10),
+            Invocation("invoke-virtual", output_write, ("v4", "v3"), 14),
+        ],
+    )
+
+    result = analyze_source_to_sink((caller,), behaviour())
+
+    assert len(result.flows) == 1
+    relations = {step.relation.value for step in result.flows[0].evidence.steps}
+    assert "field_write" in relations
+    assert "field_read" in relations
+
+
+def test_transformations_propagate_taint_only_from_tainted_arguments():
+    cursor_get = MethodReference(
+        "Landroid/database/Cursor;", "getString", "(I)Ljava/lang/String;"
+    )
+    encode = MethodReference("Lexample/Codec;", "encode", "(Ljava/lang/String;)Ljava/lang/String;")
+    output_write = MethodReference("Ljava/io/OutputStream;", "write", "([B)V")
+    caller = method(
+        "Lexample/Entry;", "run", "()V", ("public", "static"),
+        [
+            instruction("invoke-interface", "v0", "v1", line=10),
+            instruction("move-result-object", "v2", line=11),
+            instruction("invoke-static", "v2", line=12),
+            instruction("move-result-object", "v3", line=13),
+            instruction("invoke-virtual", "v4", "v3", line=14),
+            instruction("return-void", line=15),
+        ],
+        [
+            Invocation("invoke-interface", cursor_get, ("v0", "v1"), 10),
+            Invocation("invoke-static", encode, ("v2",), 12),
+            Invocation("invoke-virtual", output_write, ("v4", "v3"), 14),
+        ],
+    )
+
+    result = analyze_source_to_sink((caller,), behaviour())
+
+    assert len(result.flows) == 1
+    assert any(step.relation.value == "transformation"
+               for step in result.flows[0].evidence.steps)
