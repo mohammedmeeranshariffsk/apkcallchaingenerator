@@ -36,11 +36,25 @@ def test_sms_exfiltration_indicators_are_accessible():
     )
 
 
-def test_empty_transformations_are_valid():
-    behaviour = load_catalogue().behaviours["sms_deletion_or_tampering"]
+def test_empty_transformations_are_valid(tmp_path):
+    catalogue_file = tmp_path / "empty_transformations.yaml"
+    catalogue_file.write_text(
+        """
+version: 1
+behaviours:
+  example:
+    title: Example behaviour
+    description: A behaviour used to test optional empty groups.
+    transformations: {}
+""",
+        encoding="utf-8",
+    )
+
+    behaviour = load_catalogue(catalogue_file).behaviours["example"]
 
     assert behaviour.transformations.apis == ()
     assert behaviour.transformations.strings == ()
+    assert behaviour.transformations.permissions == ()
 
 
 def test_string_indicators_must_use_simple_string_values(tmp_path):
@@ -72,7 +86,7 @@ def test_missing_catalogue_raises_clear_error(tmp_path):
 def test_invalid_yaml_structure_is_rejected(tmp_path):
     invalid_catalogue = tmp_path / "invalid.yaml"
     invalid_catalogue.write_text(
-        "version: 1\nbehaviours: []\n",
+        "version: 1\\nbehaviours: []\\n",
         encoding="utf-8",
     )
 
