@@ -43,7 +43,7 @@ def decompile_apk(
         "java",
         "-jar",
         str(apktool),
-        " d".strip(),
+        "d",
         str(apk.resolve()),
         "-o",
         str(destination),
