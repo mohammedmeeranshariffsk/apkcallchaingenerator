@@ -54,6 +54,8 @@ class SourceToSinkResult:
         "Reflection, JNI/native code, callbacks, and implicit platform flows are unresolved.",
         "Exception-handler and switch-payload edges depend on parser metadata.",
         "Heap identity is a conservative receiver-token abstraction, not points-to analysis.",
+        "Method summaries are context-insensitive and merge taint from different callsites.",
+        "Collection and array summaries do not preserve precise key or index relationships.",
     )
 
 
