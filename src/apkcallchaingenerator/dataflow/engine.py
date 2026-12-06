@@ -149,7 +149,7 @@ def _analyze_method(method, entry_taint, return_summaries, definitions, behaviou
         item = instructions[index]
         op = item.opcode
         operands = tuple(
-            canonical(value.strip()) if re.match(r"^[vp]\\d+$", value.strip()) else value.strip()
+            canonical(value.strip()) if re.match(r"^[vp]\d+$", value.strip()) else value.strip()
             for value in item.operands
         )
         next_state = dict(state)
