@@ -97,13 +97,13 @@ def test_rejects_invalid_confidence_and_assessment(tmp_path):
         client=FakeGeminiClient(_valid_response(confidence=1.5))
     )
     with pytest.raises(CandidateEvaluationError, match="between 0 and 1"):
-        bad_confidence.evaluate(_evidence(tmp_path))
+        bad_confidence.evaluate(_evidence(tmp_path / "bad_confidence"))
 
     bad_assessment = GeminiCandidateEvaluator(
         client=FakeGeminiClient(_valid_response(assessment="confirmed"))
     )
     with pytest.raises(CandidateEvaluationError, match="Invalid assessment"):
-        bad_assessment.evaluate(_evidence(tmp_path))
+        bad_assessment.evaluate(_evidence(tmp_path / "bad_assessment"))
 
 
 def test_rejects_empty_model_response(tmp_path):
