@@ -92,3 +92,20 @@ def test_invalid_yaml_structure_is_rejected(tmp_path):
 
     with pytest.raises(CatalogueError, match="behaviours must be a YAML mapping"):
         load_catalogue(invalid_catalogue)
+
+
+def test_catalogue_exposes_source_return_and_sink_argument_semantics():
+    behaviour = load_catalogue().behaviours["sms_exfiltration"]
+    cursor_source = next(
+        api for api in behaviour.sources.apis
+        if api.class_descriptor == "Landroid/database/Cursor;"
+        and "getString" in api.methods
+    )
+    output_sink = next(
+        api for api in behaviour.sinks.apis
+        if api.class_descriptor == "Ljava/io/OutputStream;"
+        and "write" in api.methods
+    )
+
+    assert cursor_source.return_tainted is True
+    assert output_sink.sink_arguments == (0,)
