@@ -1,15 +1,15 @@
 version: 1
 
-# Behaviour indicators are candidates, not findings by themselves.
-# Correlate permissions, strings, API calls, call chains, and data flow
-# before reporting a behaviour.
+# Catalogue entries are discovery indicators, not findings or proof of execution.
+# Candidate call chains are evaluated separately using their Smali evidence.
 
 behaviours:
   sms_exfiltration:
-    title: SMS data collection and exfiltration
+    title: SMS data collection and possible exfiltration
     description: >
-      Reads SMS content, processes message data, and potentially sends it
-      outside the device.
+      Identifies code that may read SMS content and communicate through a
+      network or other output mechanism. API matches and call-chain reachability
+      alone do not prove that SMS content reaches an output sink.
     sources:
       permissions:
         - android.permission.READ_SMS
@@ -55,45 +55,3 @@ behaviours:
           methods: [openConnection]
         - class: Ljava/net/URLConnection;
           methods: [setDoOutput]
-
-# Shared guidance for the Smali parser and call-chain builder.
-analysis:
-  evidence_types:
-    - string_reference
-    - permission_declaration
-    - api_invocation
-    - method_invocation
-    - register_data_flow
-    - argument_data_flow
-    - return_value_flow
-    - field_data_flow
-
-  confidence_levels:
-    indicator_only:
-      description: One or more catalogue indicators were found.
-    candidate:
-      description: Related indicators occur in connected methods, but data propagation is unverified.
-    data_flow_supported:
-      description: Smali-level data flow supports propagation from a source to a sink.
-    confirmed:
-      description: Reserved for sufficient static or dynamic evidence; never assign from a string match alone.
-
-  call_chain_rules:
-    - Build method-to-method edges from Smali invoke instructions.
-    - Preserve the declaring class, method name, parameter types, and return type.
-    - Record the Smali file and instruction line for every invocation edge.
-    - Keep call-graph reachability separate from source-to-sink data-flow evidence.
-    - Do not treat a shared string, API name, or nearby method as proof of data propagation.
-    - Preserve unresolved, external, and dynamically dispatched calls rather than silently dropping them.
-
-  smali_invoke_opcodes:
-    - invoke-virtual
-    - invoke-super
-    - invoke-direct
-    - invoke-static
-    - invoke-interface
-    - invoke-virtual/range
-    - invoke-super/range
-    - invoke-direct/range
-    - invoke-static/range
-    - invoke-interface/range
