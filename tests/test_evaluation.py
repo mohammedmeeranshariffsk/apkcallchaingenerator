@@ -17,6 +17,7 @@ class FakeGeminiClient:
     def __init__(self, response_text):
         self.response_text = response_text
         self.calls = []
+        self.models = self
 
     def generate_content(self, **kwargs):
         self.calls.append(kwargs)
