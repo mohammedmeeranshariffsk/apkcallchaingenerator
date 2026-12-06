@@ -58,6 +58,23 @@ def test_parses_methods_and_preserves_invocation_owner_and_location(tmp_path: Pa
     assert second.invocations == ()
 
 
+def test_parses_class_declaration_without_access_flags(tmp_path: Path):
+    source = tmp_path / "NoFlags.smali"
+    source.write_text(
+        ".class Lexample/NoFlags;\\n"
+        ".super Ljava/lang/Object;\\n"
+        ".method public run()V\\n"
+        ".end method\\n",
+        encoding="utf-8",
+    )
+
+    methods = parse_smali_file(source)
+
+    assert len(methods) == 1
+    assert methods[0].method.class_descriptor == "Lexample/NoFlags;"
+    assert methods[0].access_flags == ("public",)
+
+
 def test_extracts_all_smali_dex_directories_recursively(tmp_path: Path):
     for folder, class_name in (("smali", "First"), ("smali_classes2", "Second")):
         target = tmp_path / folder / f"{class_name}.smali"
