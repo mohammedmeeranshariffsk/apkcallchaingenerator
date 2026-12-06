@@ -149,7 +149,7 @@ def parse_smali_file(path: str | Path, relative_to: str | Path | None = None) ->
             current_instructions.append(
                 SmaliInstruction(
                     opcode=instruction_match.group("opcode"),
-                    operands=_split_registers(instruction_match.group("operands")),
+                    operands=_split_registers(instruction_match.group("operands") or ""),
                     line_number=line_number,
                 )
             )
