@@ -21,9 +21,8 @@ def test_sms_exfiltration_indicators_are_accessible():
     behaviour = load_catalogue().behaviours["sms_exfiltration"]
 
     assert "android.permission.READ_SMS" in behaviour.sources.permissions
-    assert any(
-        indicator.value == "content://sms/inbox"
-        for indicator in behaviour.sources.strings
+    assert "content://sms/inbox" in tuple(
+        indicator.value for indicator in behaviour.sources.strings
     )
     assert any(
         api.class_descriptor == "Landroid/content/ContentResolver;"
@@ -42,6 +41,27 @@ def test_empty_transformations_are_valid():
 
     assert behaviour.transformations.apis == ()
     assert behaviour.transformations.strings == ()
+
+
+def test_string_indicators_must_use_simple_string_values(tmp_path):
+    invalid_catalogue = tmp_path / "invalid_strings.yaml"
+    invalid_catalogue.write_text(
+        """
+version: 1
+behaviours:
+  example:
+    title: Example
+    description: Example behaviour
+    sources:
+      strings:
+        - value: "content://sms"
+          match: exact
+""",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(CatalogueError, match="strings must be a list of non-empty strings"):
+        load_catalogue(invalid_catalogue)
 
 
 def test_missing_catalogue_raises_clear_error(tmp_path):
