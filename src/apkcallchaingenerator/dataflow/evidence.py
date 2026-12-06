@@ -104,7 +104,8 @@ def extract_relevant_instructions(
                method.method.name, method.method.descriptor)
         locations = requested.get(key, ())
         for location in locations:
-            if location.line_number in seen:
+            location_key = (key, location.line_number)
+            if location_key in seen:
                 continue
             line_indexes = [
                 index for index, instruction in enumerate(method.instructions)
@@ -112,7 +113,7 @@ def extract_relevant_instructions(
             ]
             if not line_indexes:
                 continue
-            seen.add(location.line_number)
+            seen.add(location_key)
             center = line_indexes[0]
             start = max(0, center - context_instructions)
             end = min(len(method.instructions), center + context_instructions + 1)
