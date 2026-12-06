@@ -145,15 +145,16 @@ def parse_smali_file(path: str | Path, relative_to: str | Path | None = None) ->
         if not stripped or stripped.startswith("#"):
             continue
         if stripped.startswith(":"):
+            if active_switch_payload is not None:
+                current_switch_payloads.setdefault(active_switch_payload, []).append(stripped)
+                continue
             current_instructions.append(
                 SmaliInstruction(opcode="label", operands=(stripped,), line_number=line_number)
             )
-            if active_switch_payload is not None:
-                current_switch_payloads.setdefault(active_switch_payload, []).append(stripped)
             continue
         if stripped.startswith(".catch"):
             catch_match = re.search(
-                r"\\{\\s*(:[\\w$.-]+)\\s+\\.\\.\\s+(:[\\w$.-]+)\\s*\\}\\s+(:[\\w$.-]+)$",
+                r"\{\s*(:[\w$.-]+)\s+\.\.\s+(:[\w$.-]+)\s*\}\s+(:[\w$.-]+)$",
                 stripped,
             )
             if catch_match:
@@ -173,7 +174,7 @@ def parse_smali_file(path: str | Path, relative_to: str | Path | None = None) ->
             active_switch_payload = None
             continue
         if active_switch_payload is not None and "->" in stripped:
-            target_match = re.search(r"->\\s*(:[\\w$.-]+)", stripped)
+            target_match = re.search(r"->\s*(:[\w$.-]+)", stripped)
             if target_match:
                 current_switch_payloads.setdefault(active_switch_payload, []).append(target_match.group(1))
             continue
