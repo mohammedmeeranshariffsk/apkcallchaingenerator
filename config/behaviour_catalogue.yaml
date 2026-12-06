@@ -110,6 +110,82 @@ behaviours:
         - class: Ljava/net/URLConnection;
           methods: [setDoOutput]
 
+
+  sensitive_data_exposure:
+    title: Sensitive data exposure through application sinks
+    description: >
+      Detects configured sensitive-data sources that may propagate to network,
+      file, logging, or inter-component communication sinks.
+    sources:
+      apis:
+        - class: Landroid/database/Cursor;
+          methods: [getString]
+          return_tainted: true
+        - class: Landroid/location/Location;
+          methods: [getLatitude, getLongitude, getAltitude]
+          return_tainted: true
+        - class: Landroid/telephony/TelephonyManager;
+          methods: [getDeviceId, getImei, getSubscriberId, getLine1Number]
+          return_tainted: true
+        - class: Landroid/provider/Settings$Secure;
+          methods: [getString]
+          return_tainted: true
+    transformations:
+      apis:
+        - class: Landroid/util/Base64;
+          methods: [encode, encodeToString, decode, decodeToString]
+          return_tainted: true
+        - class: Ljavax/crypto/Cipher;
+          methods: [doFinal]
+          return_tainted: true
+        - class: Ljava/lang/String;
+          methods: [concat]
+          return_tainted: true
+        - class: Ljava/lang/StringBuilder;
+          methods: [append]
+          return_tainted: true
+          mutates_receiver: true
+        - class: Ljava/lang/StringBuilder;
+          methods: [toString]
+          return_tainted: true
+        - class: Landroid/content/Intent;
+          methods: [putExtra, putExtras]
+          return_tainted: true
+          mutates_receiver: true
+        - class: Landroid/os/Bundle;
+          methods: [putString, putStringArray, putInt, putLong, putBoolean, putByteArray]
+          mutates_receiver: true
+    sinks:
+      apis:
+        - class: Ljava/io/OutputStream;
+          methods: [write]
+          sink_arguments: [0]
+        - class: Ljava/io/Writer;
+          methods: [write]
+          sink_arguments: [0]
+        - class: Ljava/io/FileOutputStream;
+          methods: [write]
+          sink_arguments: [0]
+        - class: Ljava/io/FileWriter;
+          methods: [write]
+          sink_arguments: [0]
+        - class: Landroid/util/Log;
+          methods: [v, d, i, w, e, wtf]
+          sink_arguments: [1]
+        - class: Landroid/util/Log;
+          methods: [println]
+          sink_arguments: [2]
+        - class: Landroid/content/Context;
+          methods: [sendBroadcast, sendOrderedBroadcast, startActivity]
+          sink_arguments: [0]
+        - class: Lokhttp3/RequestBody;
+          methods: [create]
+          sink_arguments_by_descriptor:
+            "(Lokhttp3/MediaType;Ljava/lang/String;)Lokhttp3/RequestBody;": [1]
+            "(Lokhttp3/MediaType;[B)Lokhttp3/RequestBody;": [1]
+            "(Lokhttp3/MediaType;Lokio/ByteString;)Lokhttp3/RequestBody;": [1]
+    supporting_indicators: {}
+
 # Shared guidance for the Smali parser and call-chain builder.
 analysis:
   evidence_types:
