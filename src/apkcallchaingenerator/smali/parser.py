@@ -126,7 +126,14 @@ def parse_smali_file(path: str | Path, relative_to: str | Path | None = None) ->
             continue
 
         stripped = line.strip()
-        if not stripped or stripped.startswith(("#", ".", ":")):
+        if not stripped or stripped.startswith("#"):
+            continue
+        if stripped.startswith(":"):
+            current_instructions.append(
+                SmaliInstruction(opcode="label", operands=(stripped,), line_number=line_number)
+            )
+            continue
+        if stripped.startswith("."):
             continue
 
         invoke_match = _INVOKE_RE.match(line)
