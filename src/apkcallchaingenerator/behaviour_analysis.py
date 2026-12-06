@@ -1,7 +1,7 @@
 """Correlate catalogue API indicators with the method-level call graph.
 
-The resulting paths are call-reachability candidates only. They do not prove
-that data returned by a source API reaches a sink API.
+Candidate paths show call-graph reachability only. Inspect the Smali method
+evidence before deciding whether a behaviour is actually supported.
 """
 
 from __future__ import annotations
@@ -128,7 +128,8 @@ def find_candidate_call_paths(
 
     Traversal uses only internal edges (calls to methods defined in this APK).
     A path may contain zero inter-method edges when source and sink APIs are
-    called by the same method. Such a result is still not data-flow evidence.
+    called by the same method. This remains a reachability candidate, not a
+    verified behaviour.
     """
     if max_paths < 1:
         raise ValueError("max_paths must be at least 1.")
