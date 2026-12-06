@@ -5,6 +5,7 @@ from apkcallchaingenerator.smali.parser import (
     MethodDefinition,
     MethodReference,
     SmaliExtractionError,
+    SmaliInstruction,
     extract_smali_tree,
     parse_smali_file,
 )
@@ -14,6 +15,7 @@ __all__ = [
     "MethodDefinition",
     "MethodReference",
     "SmaliExtractionError",
+    "SmaliInstruction",
     "extract_smali_tree",
     "parse_smali_file",
 ]
