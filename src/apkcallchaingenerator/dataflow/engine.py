@@ -147,19 +147,20 @@ def _analyze_method(method, entry_taint, return_summaries, definitions, behaviou
                 tainted_returns[item.line_number] = all_origins | {step_id}
 
             if target.name in _COLLECTION_PUT and receiver and all_origins:
-                heap.store_collection(receiver, True)
+                heap.store_collection(receiver, True, origins=all_origins)
                 step_id = f"{method.smali_file}:{item.line_number}:collection-store"
                 result.steps[step_id] = _step(
                     method, item, step_id, FlowRelation.COLLECTION_STORE,
                     "Tainted value stored in a collection receiver", all_origins, regs,
                 )
             elif target.name in _COLLECTION_GET and receiver and heap.load_collection(receiver):
+                origins = heap.load_collection_origins(receiver)
                 step_id = f"{method.smali_file}:{item.line_number}:collection-load"
                 result.steps[step_id] = _step(
                     method, item, step_id, FlowRelation.COLLECTION_LOAD,
-                    "Value loaded from a collection containing tainted data", registers=regs,
+                    "Value loaded from a collection containing tainted data", origins, regs,
                 )
-                tainted_returns[item.line_number] = frozenset({step_id}) | all_origins
+                tainted_returns[item.line_number] = origins or frozenset({step_id})
 
             if sink and sink.sink_arguments:
                 sink_origins = set()
@@ -242,12 +243,13 @@ def _analyze_method(method, entry_taint, return_summaries, definitions, behaviou
             receiver = operands[1].strip() if op.startswith("iget") and len(operands) > 1 else None
             location = _field_location(operands[-1], receiver)
             if location and heap.read_field(location):
+                origins = heap.read_field_origins(location)
                 step_id = f"{method.smali_file}:{item.line_number}:field-read"
                 result.steps[step_id] = _step(
                     method, item, step_id, FlowRelation.FIELD_READ,
-                    "Tainted value loaded from a field", registers=(destination,),
+                    "Tainted value loaded from a field", origins, (destination,),
                 )
-                next_state[destination] = frozenset({step_id})
+                next_state[destination] = origins or frozenset({step_id})
             else:
                 next_state.pop(destination, None)
 
@@ -257,7 +259,7 @@ def _analyze_method(method, entry_taint, return_summaries, definitions, behaviou
             location = _field_location(operands[-1], receiver)
             if location:
                 origins = state.get(value, frozenset())
-                heap.write_field(location, bool(origins))
+                heap.write_field(location, bool(origins), origins)
                 if origins:
                     step_id = f"{method.smali_file}:{item.line_number}:field-write"
                     result.steps[step_id] = _step(
@@ -268,11 +270,11 @@ def _analyze_method(method, entry_taint, return_summaries, definitions, behaviou
         elif op.startswith("aput") and len(operands) >= 2:
             value, array = operands[0].strip(), operands[1].strip()
             if state.get(value):
-                heap.store_collection(array, True)
+                heap.store_collection(array, True, origins=state.get(value, frozenset()))
         elif op.startswith("aget") and len(operands) >= 2:
             destination, array = operands[0].strip(), operands[1].strip()
             if heap.load_collection(array):
-                next_state[destination] = state.get(array, frozenset()) or frozenset({"heap:array"})
+                next_state[destination] = heap.load_collection_origins(array) or state.get(array, frozenset()) or frozenset({"heap:array"})
             else:
                 next_state.pop(destination, None)
 
