@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 
-_CLASS_RE = re.compile(r"^\s*\.class\s+.*?\s+(L[^;]+;)\s*$")
+_CLASS_RE = re.compile(r"^\s*\.class\s+(?:[\w-]+\s+)*(L[^;]+;)\s*$")
 _METHOD_RE = re.compile(
     r"^\s*\.method\s+(?P<flags>.*?)\s+(?P<name>[^\s(]+)(?P<descriptor>\(.*\).+)\s*$"
 )
