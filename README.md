@@ -12,13 +12,13 @@ Implemented:
 - YAML behaviour catalogue loading and validation.
 - Candidate call paths between configured source and sink API indicators.
 - Deterministic grouping and heuristic ranking of candidate paths.
+- Bounded Smali evidence extraction for ranked candidate routes, including full method bodies, source/sink API callsites, and internal route calls.
 
 Not implemented yet:
 - End-to-end LLM evaluation of candidate chains.
-- Automatic extraction and packaging of complete Smali method bodies for LLM review.
 - A final behaviour-analysis report.
 
-A call path shows call-graph reachability only. It does **not** prove that data from a source reaches a sink or that the path executes at runtime. The planned LLM stage must assess the actual Smali evidence and clearly report uncertainty.
+A call path shows call-graph reachability only. It does **not** prove that data from a source reaches a sink or that the path executes at runtime. Extracted Smali is evidence for review; downstream analysis must distinguish supported, inconclusive, and unsupported interpretations.
 
 ## Requirements
 
@@ -60,7 +60,19 @@ By default, decoded output is written under `build/decompiled/<apk-name>`. Overr
 python -m apkcallchaingenerator path\to\sample.apk --output path\to\decoded
 ```
 
-The current CLI performs APK decompilation. The parser, call-graph, catalogue, and candidate-path modules are available as Python APIs; they are not yet connected into a complete one-command analysis pipeline.
+The current CLI performs APK decompilation. The parser, call-graph, catalogue, candidate-path, and evidence-extraction modules are available as Python APIs; they are not yet connected into a complete one-command analysis pipeline.
+
+## Evidence extraction API
+
+After extracting Smali methods and building/ranking candidate paths, call `build_candidate_evidence` from `apkcallchaingenerator.evidence` with:
+- the decoded Smali root directory,
+- parsed `MethodDefinition` objects,
+- one `CandidatePathGroup`,
+- the behaviour catalogue key.
+
+The result contains route-ordered method source, source/sink and supporting API callsites, internal route-call metadata, rank, heuristic score, and truncation status. Default limits are 12,000 characters per method and 40,000 characters total. These limits can be overridden by the caller.
+
+The extractor reads method bodies from their parsed source-file locations and rejects paths that escape the decoded Smali root. It does not infer data propagation.
 
 ## Behaviour catalogue
 
@@ -91,6 +103,7 @@ src/apkcallchaingenerator/
   configuration/  # Apktool path configuration
   decompilation/  # Apktool integration
   smali/           # Smali method and invocation parser
+  evidence.py      # Bounded candidate method evidence extraction
   behaviour_analysis.py
   callgraph.py
   candidate_ranking.py
