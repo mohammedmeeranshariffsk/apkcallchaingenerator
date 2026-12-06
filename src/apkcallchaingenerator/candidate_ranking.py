@@ -1,7 +1,7 @@
 """"Group and rank call-graph candidates before expensive downstream analysis.
 
 Scores reflect static indicator correlation only. They do not represent data-flow
-confidence or prove that SMS content reaches a network sink.
+confidence or prove that sensitive data reaches a sink.
 """
 
 from __future__ import annotations
@@ -103,7 +103,7 @@ def group_and_rank_candidate_paths(
             ("shorter_route", max(0, 20 - 2 * hops)),
             ("transformation_indicators", min(30, 10 * len(route_transformations))),
             ("supporting_indicators", min(10, 5 * len(route_supporting))),
-            ("verified_data_flow_evidence", 60 if route_evidence else 0),
+            ("data_flow_supported_evidence", 60 if route_evidence else 0),
         )
         score = sum(points for _, points in breakdown)
         ordered_paths = tuple(sorted(
