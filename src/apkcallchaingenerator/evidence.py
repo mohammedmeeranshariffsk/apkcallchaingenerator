@@ -6,7 +6,7 @@ graph. It does not perform data-flow analysis or claim runtime execution.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Iterable
 
@@ -200,7 +200,7 @@ def build_candidate_evidence(
         remaining -= len(bounded)
         any_truncated = any_truncated or was_truncated
         if remaining <= 0:
-            if method is not candidate.methods[-1]:
+            if len(method_evidence) < len(candidate.methods):
                 any_truncated = True
             break
 
@@ -254,3 +254,8 @@ def build_candidate_evidence(
         total_characters=sum(len(item.code) for item in method_evidence),
         truncated=any_truncated,
     )
+
+
+def candidate_evidence_to_dict(evidence: CandidateEvidence) -> dict:
+    """Convert candidate evidence to a JSON-serializable dictionary."""
+    return asdict(evidence)
