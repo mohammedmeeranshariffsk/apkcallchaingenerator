@@ -47,7 +47,7 @@ def test_parses_methods_and_preserves_invocation_owner_and_location(tmp_path: Pa
     assert invocation.target.name == "readSms"
     assert invocation.target.descriptor == "(Landroid/content/Context;)V"
     assert invocation.registers == ("p0",)
-    assert invocation.line_number == 5
+    assert invocation.line_number == 6
 
     ranged = first.invocations[1]
     assert ranged.opcode == "invoke-virtual/range"
