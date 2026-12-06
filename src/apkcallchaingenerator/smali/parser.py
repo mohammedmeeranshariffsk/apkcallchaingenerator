@@ -56,6 +56,8 @@ class MethodDefinition:
     start_line: int
     invocations: tuple[Invocation, ...]
     instructions: tuple[SmaliInstruction, ...] = field(default_factory=tuple)
+    switch_payloads: tuple[tuple[str, tuple[str, ...]], ...] = ()
+    exception_regions: tuple[tuple[str, str, str], ...] = ()
 
 
 def _split_registers(value: str) -> tuple[str, ...]:
@@ -77,6 +79,9 @@ def parse_smali_file(path: str | Path, relative_to: str | Path | None = None) ->
     current_start = 0
     current_invocations: list[Invocation] = []
     current_instructions: list[SmaliInstruction] = []
+    current_switch_payloads: dict[str, list[str]] = {}
+    current_exception_regions: list[tuple[str, str, str]] = []
+    active_switch_payload: str | None = None
 
     try:
         display_path = (source.relative_to(relative_to).as_posix() if relative_to else source.as_posix())
@@ -105,6 +110,9 @@ def parse_smali_file(path: str | Path, relative_to: str | Path | None = None) ->
                 current_start = line_number
                 current_invocations = []
                 current_instructions = []
+                current_switch_payloads = {}
+                current_exception_regions = []
+                active_switch_payload = None
             continue
 
         if line.strip() == ".end method":
@@ -116,6 +124,11 @@ def parse_smali_file(path: str | Path, relative_to: str | Path | None = None) ->
                     start_line=current_start,
                     invocations=tuple(current_invocations),
                     instructions=tuple(current_instructions),
+                    switch_payloads=tuple(
+                        (label, tuple(targets))
+                        for label, targets in current_switch_payloads.items()
+                    ),
+                    exception_regions=tuple(current_exception_regions),
                 )
             )
             current_method = None
@@ -123,6 +136,9 @@ def parse_smali_file(path: str | Path, relative_to: str | Path | None = None) ->
             current_start = 0
             current_invocations = []
             current_instructions = []
+            current_switch_payloads = {}
+            current_exception_regions = []
+            active_switch_payload = None
             continue
 
         stripped = line.strip()
@@ -132,6 +148,34 @@ def parse_smali_file(path: str | Path, relative_to: str | Path | None = None) ->
             current_instructions.append(
                 SmaliInstruction(opcode="label", operands=(stripped,), line_number=line_number)
             )
+            if active_switch_payload is not None:
+                current_switch_payloads.setdefault(active_switch_payload, []).append(stripped)
+            continue
+        if stripped.startswith(".catch"):
+            catch_match = re.search(
+                r"\\{\\s*(:[\\w$.-]+)\\s+\\.\\.\\s+(:[\\w$.-]+)\\s*\\}\\s+(:[\\w$.-]+)$",
+                stripped,
+            )
+            if catch_match:
+                current_exception_regions.append(catch_match.groups())
+            continue
+        if stripped.startswith((".packed-switch", ".sparse-switch")):
+            previous_label = next(
+                (item.operands[0] for item in reversed(current_instructions)
+                 if item.opcode == "label" and item.operands),
+                None,
+            )
+            active_switch_payload = previous_label
+            if active_switch_payload is not None:
+                current_switch_payloads.setdefault(active_switch_payload, [])
+            continue
+        if stripped.startswith(".end packed-switch") or stripped.startswith(".end sparse-switch"):
+            active_switch_payload = None
+            continue
+        if active_switch_payload is not None and "->" in stripped:
+            target_match = re.search(r"->\\s*(:[\\w$.-]+)", stripped)
+            if target_match:
+                current_switch_payloads.setdefault(active_switch_payload, []).append(target_match.group(1))
             continue
         if stripped.startswith("."):
             continue
