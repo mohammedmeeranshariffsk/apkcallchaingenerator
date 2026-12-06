@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from typing import Iterable
 
 from apkcallchaingenerator.behaviour_analysis import ApiIndicatorMatch, CandidateCallPath
+from apkcallchaingenerator.dataflow.evidence import DataFlowEvidence
 from apkcallchaingenerator.smali.parser import MethodReference
 
 
@@ -26,6 +27,8 @@ class CandidatePathGroup:
     score: int
     score_breakdown: tuple[tuple[str, int], ...]
     rank: int
+    dataflow_supported: bool = False
+    evidence: tuple[DataFlowEvidence, ...] = ()
 
 
 def _method_key(method: MethodReference) -> tuple[str, str, str]:
@@ -47,6 +50,7 @@ def group_and_rank_candidate_paths(
     paths: Iterable[CandidateCallPath],
     transformations: Iterable[ApiIndicatorMatch] = (),
     supporting_indicators: Iterable[ApiIndicatorMatch] = (),
+    data_flow_evidence: Iterable[DataFlowEvidence] = (),
 ) -> tuple[CandidatePathGroup, ...]:
     """Group equivalent routes and rank them using explainable static signals.
 
@@ -62,9 +66,16 @@ def group_and_rank_candidate_paths(
 
     transformation_matches = tuple(transformations)
     supporting_matches = tuple(supporting_indicators)
+    evidence_items = tuple(data_flow_evidence)
     scored = []
 
     for (methods, source_caller, sink_caller), route_paths in grouped.items():
+        # Deduplicate exact source/sink callsite pairs, retaining distinct lines.
+        unique_route_paths = {
+            (_match_key(path.source), _match_key(path.sink)): path
+            for path in route_paths
+        }
+        route_paths = list(unique_route_paths.values())
         route_methods = set(methods)
         route_transformations = tuple(sorted(
             {_match_key(match): match for match in transformation_matches
@@ -77,11 +88,22 @@ def group_and_rank_candidate_paths(
             key=_match_key,
         ))
         hops = max(0, len(methods) - 1)
+        route_evidence = tuple(
+            evidence for evidence in evidence_items
+            if any(
+                evidence.source.location.smali_file == path.source.invocation.smali_file
+                and evidence.source.location.line_number == path.source.invocation.line_number
+                and evidence.sink.location.smali_file == path.sink.invocation.smali_file
+                and evidence.sink.location.line_number == path.sink.invocation.line_number
+                for path in route_paths
+            )
+        )
         breakdown = (
             ("source_and_sink_route", 40),
             ("shorter_route", max(0, 20 - 2 * hops)),
             ("transformation_indicators", min(30, 10 * len(route_transformations))),
             ("supporting_indicators", min(10, 5 * len(route_supporting))),
+            ("verified_data_flow_evidence", 60 if route_evidence else 0),
         )
         score = sum(points for _, points in breakdown)
         ordered_paths = tuple(sorted(
@@ -99,6 +121,7 @@ def group_and_rank_candidate_paths(
         scored.append((
             score, hops, method_key, source_caller, sink_caller, methods,
             ordered_paths, route_transformations, route_supporting, breakdown,
+            bool(route_evidence), route_evidence,
         ))
 
     scored.sort(key=lambda item: (-item[0], item[1], item[2]))
@@ -113,6 +136,8 @@ def group_and_rank_candidate_paths(
             score=item[0],
             score_breakdown=item[9],
             rank=index,
+            dataflow_supported=item[10],
+            evidence=item[11],
         )
         for index, item in enumerate(scored, start=1)
     )
