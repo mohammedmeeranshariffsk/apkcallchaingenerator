@@ -68,3 +68,57 @@ def location_for(
         line_number=line_number,
         registers=registers,
     )
+
+
+
+@dataclass(frozen=True)
+class EvidenceSnippet:
+    """Small source-linked instruction window supplied to downstream reviewers."""
+
+    location: EvidenceLocation
+    instructions: tuple[tuple[int, str], ...]
+
+
+def extract_relevant_instructions(
+    methods: Any,
+    evidence: DataFlowEvidence,
+    *,
+    context_instructions: int = 2,
+) -> tuple[EvidenceSnippet, ...]:
+    """Extract only instruction windows around evidence locations.
+
+    Windows are selected by exact file, class, method, and descriptor identity;
+    the output remains traceable to original Smali line numbers.
+    """
+    if context_instructions < 0:
+        raise ValueError("context_instructions cannot be negative.")
+    requested = {
+        (step.location.smali_file, step.location.class_descriptor,
+         step.location.method_name, step.location.method_descriptor): step.location
+        for step in evidence.steps
+    }
+    snippets = []
+    for method in methods:
+        key = (method.smali_file, method.method.class_descriptor,
+               method.method.name, method.method.descriptor)
+        location = requested.get(key)
+        if location is None:
+            continue
+        line_indexes = [
+            index for index, instruction in enumerate(method.instructions)
+            if instruction.line_number == location.line_number
+        ]
+        if not line_indexes:
+            continue
+        center = line_indexes[0]
+        start = max(0, center - context_instructions)
+        end = min(len(method.instructions), center + context_instructions + 1)
+        selected = tuple(
+            (instruction.line_number,
+             instruction.opcode + (" " + ", ".join(instruction.operands)
+                                   if instruction.operands else ""))
+            for instruction in method.instructions[start:end]
+            if instruction.opcode != "label"
+        )
+        snippets.append(EvidenceSnippet(location, selected))
+    return tuple(snippets)
