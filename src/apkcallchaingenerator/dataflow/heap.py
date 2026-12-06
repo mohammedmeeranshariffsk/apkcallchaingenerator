@@ -34,6 +34,7 @@ class HeapTaint:
     collections: dict[CollectionLocation, bool] = field(default_factory=dict)
     field_origins: dict[FieldLocation, set[str]] = field(default_factory=dict)
     collection_origins: dict[CollectionLocation, set[str]] = field(default_factory=dict)
+    revision: int = 0
 
     def write_field(self, location: FieldLocation, tainted: bool, origins=()) -> bool:
         """Join a field write and its source provenance into the heap."""
@@ -41,7 +42,10 @@ class HeapTaint:
         previous = set(self.field_origins.get(location, set()))
         self.fields[location] = old or tainted
         self.field_origins.setdefault(location, set()).update(origins)
-        return self.fields[location] != old or self.field_origins[location] != previous
+        changed = self.fields[location] != old or self.field_origins[location] != previous
+        if changed:
+            self.revision += 1
+        return changed
 
     def read_field(self, location: FieldLocation) -> bool:
         return bool(self.read_field_origins(location)) or self.fields.get(location, False)
@@ -67,7 +71,10 @@ class HeapTaint:
         new = old or tainted
         self.collections[location] = new
         self.collection_origins.setdefault(location, set()).update(origins)
-        return new != old or self.collection_origins[location] != previous
+        changed = new != old or self.collection_origins[location] != previous
+        if changed:
+            self.revision += 1
+        return changed
 
     def load_collection(self, container: str, slot: str = "*") -> bool:
         return bool(self.load_collection_origins(container, slot)) or (
