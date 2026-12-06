@@ -20,7 +20,7 @@ class ToolPaths:
 
 
 def _default_config_path() -> Path:
-    return Path(__file__).resolve().parents[2] / "config" / "tool_paths.yaml"
+    return Path(__file__).resolve().parents[3] / "config" / "tool_paths.yaml"
 
 
 def load_tool_paths(path: str | Path | None = None) -> ToolPaths:
