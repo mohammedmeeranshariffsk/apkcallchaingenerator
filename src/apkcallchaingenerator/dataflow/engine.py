@@ -162,7 +162,7 @@ def _analyze_method(method, entry_taint, return_summaries, definitions, behaviou
     while work:
         index = work.popleft()
         queued.discard(index)
-        state = _merge(outgoing[p] for p in cfg.predecessors[index])
+        state = _merge(outgoing.get(p, {}) for p in cfg.predecessors[index])
         if index == cfg.entry and entry_taint:
             entry = {reg: frozenset(origins) for reg, origins in entry_taint.items()}
             state = _merge((state, entry))
