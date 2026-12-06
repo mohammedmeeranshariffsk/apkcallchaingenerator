@@ -17,6 +17,8 @@ class FlowRelation(str, Enum):
     FIELD_READ = "field_read"
     COLLECTION_STORE = "collection_store"
     COLLECTION_LOAD = "collection_load"
+    ARRAY_STORE = "array_store"
+    ARRAY_LOAD = "array_load"
     TRANSFORMATION = "transformation"
     CONTROL_FLOW = "control_flow"
     SINK = "sink"
