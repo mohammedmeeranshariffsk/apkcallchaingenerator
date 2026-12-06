@@ -1,4 +1,4 @@
-from pathlib import Path
+import json
 
 import pytest
 
@@ -9,6 +9,7 @@ from apkcallchaingenerator.catalogue import ApiIndicator
 from apkcallchaingenerator.evidence import (
     EvidenceExtractionError,
     build_candidate_evidence,
+    candidate_evidence_to_dict,
 )
 from apkcallchaingenerator.smali import extract_smali_tree
 
@@ -84,6 +85,9 @@ def test_extracts_complete_route_methods_and_callsite_evidence(tmp_path):
     assert evidence.total_characters == sum(len(item.code) for item in evidence.methods)
     assert evidence.evidence_scope == "static_smali_source"
     assert evidence.truncated is False
+    payload = candidate_evidence_to_dict(evidence)
+    assert payload["behaviour_key"] == "sms_exfiltration"
+    assert json.loads(json.dumps(payload))["methods"][0]["method"]["name"] == "read"
 
 
 def test_applies_per_method_and_total_character_limits(tmp_path):
