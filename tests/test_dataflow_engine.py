@@ -191,3 +191,31 @@ def test_collection_put_and_get_preserve_taint_within_container():
     relations = {step.relation.value for step in result.flows[0].evidence.steps}
     assert "collection_store" in relations
     assert "collection_load" in relations
+
+
+def test_sink_evidence_records_conditional_guard():
+    cursor_get = MethodReference(
+        "Landroid/database/Cursor;", "getString", "(I)Ljava/lang/String;"
+    )
+    output_write = MethodReference("Ljava/io/OutputStream;", "write", "([B)V")
+    caller = method(
+        "Lexample/Entry;", "run", "()V", ("public", "static"),
+        [
+            instruction("invoke-interface", "v0", "v1", line=10),
+            instruction("move-result-object", "v2", line=11),
+            instruction("if-eqz", "v5", ":skip", line=12),
+            instruction("invoke-virtual", "v3", "v2", line=13),
+            instruction("label", ":skip", line=14),
+            instruction("return-void", line=15),
+        ],
+        [
+            Invocation("invoke-interface", cursor_get, ("v0", "v1"), 10),
+            Invocation("invoke-virtual", output_write, ("v3", "v2"), 13),
+        ],
+    )
+
+    result = analyze_source_to_sink((caller,), behaviour())
+
+    assert len(result.flows) == 1
+    assert any(step.relation.value == "control_flow"
+               for step in result.flows[0].evidence.steps)
