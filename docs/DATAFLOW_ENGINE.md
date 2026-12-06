@@ -16,7 +16,7 @@ Each API entry supports:
 - `mutates_receiver: true`: a transformation updates the receiver and preserves its taint.
 - `methods`: method names owned by the declared class descriptor.
 
-For overloaded APIs with different argument positions, use separate catalogue entries only when their method names differ. Descriptor-specific overload semantics are a known extension point; do not assume one argument index fits every overload.
+For overloaded APIs with different argument positions, use `sink_arguments_by_descriptor` keyed by the full method descriptor. The engine does not guess an argument position for an overload without a matching configuration.
 
 Example:
 
