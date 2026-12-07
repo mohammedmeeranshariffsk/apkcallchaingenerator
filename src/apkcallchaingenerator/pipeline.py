@@ -14,7 +14,7 @@ from apkcallchaingenerator.candidate_ranking import group_and_rank_candidate_pat
 from apkcallchaingenerator.catalogue import load_catalogue
 from apkcallchaingenerator.configuration import load_tool_paths
 from apkcallchaingenerator.decompilation import decompile_apk
-from apkcallchaingenerator.decompilation.jadx import decompile_java
+from apkcallchaingenerator.decompilation.jadx import decompile_java_with_status
 from apkcallchaingenerator.evaluation import (
     CandidateEvaluationError,
     GeminiCandidateEvaluator,
@@ -144,7 +144,7 @@ def run_analysis(
             Path("build") / "java" / apk.stem
         )
         with span("apk_analysis.decompile.jadx"):
-            java_root = decompile_java(apk, java_destination, jadx_executable=jadx_executable)
+            jadx_result = decompile_java_with_status(\n                apk, java_destination, jadx_executable=jadx_executable\n            )\n            java_root = jadx_result.output_dir
 
         with span("apk_analysis.extract_smali"):
             methods = extract_smali_tree(smali_root)
