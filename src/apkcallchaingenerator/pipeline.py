@@ -146,7 +146,8 @@ def run_analysis(
         with span("apk_analysis.decompile.jadx"):
             jadx_result = decompile_java_with_status(
                 apk, java_destination, jadx_executable=jadx_executable
-            )\n            java_root = jadx_result.output_dir
+            )
+            java_root = jadx_result.output_dir
 
         with span("apk_analysis.extract_smali"):
             methods = extract_smali_tree(smali_root)
