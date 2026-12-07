@@ -58,7 +58,7 @@ By default, decoded output is written under `build/decompiled/<apk-name>`. Overr
 python -m apkcallchaingenerator path\to\sample.apk --output path\to\decoded
 ```
 
-The current CLI performs APK decompilation. The parser, call-graph, catalogue, candidate-path, and evidence-extraction modules are available as Python APIs; they are not yet connected into a complete one-command analysis pipeline.
+The CLI now runs the complete APK analysis pipeline. See End-to-end analysis below for required tools, configuration, and options.
 
 ## Evidence extraction API
 
