@@ -29,6 +29,8 @@ def decompile_java(
     destination = Path(output_dir).expanduser().resolve()
     destination.mkdir(parents=True, exist_ok=True)
     command = [executable, "-d", str(destination), str(apk)]
+    if Path(executable).suffix.lower() in {".bat", ".cmd"}:
+        command = ["cmd.exe", "/c", *command]
     try:
         subprocess.run(command, check=True, capture_output=True, text=True)
     except subprocess.CalledProcessError as exc:
