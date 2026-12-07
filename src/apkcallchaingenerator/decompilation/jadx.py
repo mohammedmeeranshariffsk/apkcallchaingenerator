@@ -23,7 +23,7 @@ class JadxDecompilationResult:
 
     @property
     def diagnostics(self) -> str:
-        return "\\n".join(part for part in (self.stdout.strip(), self.stderr.strip()) if part)
+        return "\n".join(part for part in (self.stdout.strip(), self.stderr.strip()) if part)
 
 
 def decompile_java_with_status(
@@ -62,7 +62,7 @@ def decompile_java_with_status(
 
     java_files = tuple(destination.rglob("*.java"))
     if not java_files:
-        details = "\\n".join(part.strip() for part in (stdout, stderr) if part.strip())
+        details = "\n".join(part.strip() for part in (stdout, stderr) if part.strip())
         raise JadxDecompilationError(
             f"JADX exited with code {exit_code} and produced no Java files in "
             f"{destination}. {details}"
