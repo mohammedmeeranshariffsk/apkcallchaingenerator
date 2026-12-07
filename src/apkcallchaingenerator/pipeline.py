@@ -190,8 +190,12 @@ def run_analysis(
             last_error = None
             for attempt in range(max_retries + 1):
                 try:
-                    with span("apk_analysis.llm.evaluate_candidate"):
+                    with span(f"apk_analysis.llm.evaluate_candidate.attempt_{attempt + 1}") as evaluation_span:
                         result = evaluator.evaluate(evidence)
+                    evaluation_span.set_attribute("candidate.rank", candidate.rank)
+                    evaluation_span.set_attribute("candidate.input_tokens", measurement.input_tokens)
+                    evaluation_span.set_attribute("candidate.assessment", result.assessment)
+                    evaluation_span.set_attribute("candidate.confidence", result.confidence)
                     results.append({
                         **base,
                         **evaluation_to_dict(result),
@@ -245,3 +249,5 @@ class _NullSpan:
         return self
     def __exit__(self, *_):
         return False
+    def set_attribute(self, *_):
+        return None
