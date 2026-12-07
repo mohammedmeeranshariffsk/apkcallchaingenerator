@@ -161,7 +161,7 @@ def run_analysis(
                 analysis.candidate_paths, analysis.transformations, analysis.supporting_indicators
             )[:max_candidates]
 
-        if evaluator is None:
+        if evaluator is None and groups:
             evaluator = GeminiCandidateEvaluator(model=model)
 
         results, failures = [], []
