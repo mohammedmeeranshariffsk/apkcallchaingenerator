@@ -99,10 +99,13 @@ def configure_phoenix_tracing(
 
 
 def shutdown_phoenix_tracing() -> None:
-    """Flush and shut down the configured exporter, if tracing was enabled."""
-    global _configured, _tracer_provider
+    """Flush and shut down the exporter during process teardown.
+
+    OpenTelemetry SDK instrumentation is process-global, so tracing is not
+    reconfigured after shutdown in the same process.
+    """
+    global _tracer_provider
     with _lock:
         if _tracer_provider is not None:
             _tracer_provider.shutdown()
-        _tracer_provider = None
-        _configured = False
+            _tracer_provider = None
