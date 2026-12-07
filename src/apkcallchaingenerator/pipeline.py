@@ -22,6 +22,7 @@ from apkcallchaingenerator.evaluation import (
     evaluation_to_dict,
 )
 from apkcallchaingenerator.evidence import build_candidate_evidence
+from apkcallchaingenerator.evidence_index import build_evidence_index
 from apkcallchaingenerator.reporting import build_analysis_report, write_analysis_report
 from apkcallchaingenerator.observability import configure_phoenix_tracing
 from apkcallchaingenerator.smali import extract_smali_tree
@@ -196,6 +197,7 @@ def run_analysis(
                 "token_measurement": asdict(measurement),
                 "java_methods_available": sum(1 for m in evidence.methods if m.java_code),
                 "smali_methods_available": len(evidence.methods),
+                "evidence_index": build_evidence_index(evidence),
             }
             if not measurement.within_budget:
                 results.append({**base, "status": "budget_exceeded", "assessment": None})
