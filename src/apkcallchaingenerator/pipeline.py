@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import time
-from dataclasses import asdict, replace
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
@@ -14,7 +14,6 @@ from apkcallchaingenerator.candidate_ranking import group_and_rank_candidate_pat
 from apkcallchaingenerator.catalogue import load_catalogue
 from apkcallchaingenerator.configuration import load_tool_paths
 from apkcallchaingenerator.decompilation import decompile_apk
-from apkcallchaingenerator.decompilation.jadx import decompile_java_with_status
 from apkcallchaingenerator.evaluation import (
     CandidateEvaluationError,
     GeminiCandidateEvaluator,
@@ -45,78 +44,12 @@ def _tracer():
         return None
 
 
-def _java_source_for_method(java_root: Path, class_descriptor: str) -> tuple[str | None, str | None]:
-    relative = class_descriptor.strip("L;").replace("/", "/")
-    candidate = java_root / (relative + ".java")
-    if not candidate.is_file():
-        # Inner/anonymous classes are often emitted in the outer class file.
-        parts = relative.split("$")
-        for end in range(len(parts) - 1, 0, -1):
-            candidate = java_root / (("$".join(parts[:end])) + ".java")
-            if candidate.is_file():
-                break
-    if not candidate.is_file():
-        return None, None
-    try:
-        text = candidate.read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return None, None
-    return candidate.relative_to(java_root).as_posix(), text
-
-
-def _extract_java_method(source: str, method_name: str) -> str | None:
-    """Best-effort extraction of a JADX-reconstructed Java method body."""
-    needle = method_name + "("
-    cursor = 0
-    while True:
-        position = source.find(needle, cursor)
-        if position < 0:
-            return None
-        cursor = position + len(needle)
-        depth = 1
-        index = cursor
-        while index < len(source) and depth:
-            if source[index] == "(": depth += 1
-            elif source[index] == ")": depth -= 1
-            index += 1
-        if depth: continue
-        close_paren = index - 1
-        brace = source.find("{", close_paren)
-        semicolon = source.find(";", close_paren)
-        if brace < 0 or (semicolon >= 0 and semicolon < brace) or brace - close_paren > 240:
-            continue
-        line_start = source.rfind("\n", 0, position) + 1
-        prefix = source[line_start:position].strip()
-        if not prefix or "=" in prefix or prefix.endswith(("return", "new")):
-            continue
-        body_depth = 0
-        for finish in range(brace, len(source)):
-            if source[finish] == "{": body_depth += 1
-            elif source[finish] == "}":
-                body_depth -= 1
-                if body_depth == 0:
-                    return source[line_start:finish + 1]
-    return None
-
-
-def _attach_java_evidence(evidence, java_root: Path):
-    """Attach compact Java method evidence; Smali remains bytecode backup."""
-    enriched = []
-    for item in evidence.methods:
-        java_file, java_source = _java_source_for_method(java_root, item.method.class_descriptor)
-        if java_source is not None:
-            java_source = _extract_java_method(java_source, item.method.name)
-        enriched.append(replace(item, java_file=java_file, java_code=java_source))
-    return replace(evidence, methods=tuple(enriched), evidence_scope="jadx_java_primary_smali_supplementary")
-
 def run_analysis(
     apk_path: str | Path,
     *,
     behaviour_key: str = "sms_exfiltration",
     output_path: str | Path | None = None,
     apktool_output: str | Path | None = None,
-    jadx_output: str | Path | None = None,
-    jadx_executable: str = "jadx",
     model: str = "gemini-2.5-flash",
     max_candidates: int = 30,
     max_depth: int = 30,
@@ -140,15 +73,6 @@ def run_analysis(
         with span("apk_analysis.decompile.apktool"):
             tool_paths = load_tool_paths()
             smali_root = decompile_apk(apk, tool_paths, apktool_output)
-        java_destination = Path(jadx_output) if jadx_output else (
-            Path("build") / "java" / apk.stem
-        )
-        with span("apk_analysis.decompile.jadx"):
-            jadx_result = decompile_java_with_status(
-                apk, java_destination, jadx_executable=jadx_executable
-            )
-            java_root = jadx_result.output_dir
-
         with span("apk_analysis.extract_smali"):
             methods = extract_smali_tree(smali_root)
             graph = build_call_graph(methods)
@@ -174,7 +98,6 @@ def run_analysis(
                 evidence = build_candidate_evidence(
                     smali_root, methods, candidate, behaviour_key=behaviour_key
                 )
-                evidence = _attach_java_evidence(evidence, java_root)
                 prompt, _ = _evidence_prompt(evidence)
             measurement = measure_prompt_tokens(prompt, budget=token_budget, client=getattr(evaluator, "_client", None), model=model)
             base = {
@@ -182,7 +105,6 @@ def run_analysis(
                 "heuristic_score": candidate.score,
                 "methods": [f"{m.class_descriptor}->{m.name}{m.descriptor}" for m in candidate.methods],
                 "token_measurement": asdict(measurement),
-                "java_methods_available": sum(1 for m in evidence.methods if m.java_code),
                 "smali_methods_available": len(evidence.methods),
                 "evidence_index": build_evidence_index(evidence),
             }
@@ -220,11 +142,6 @@ def run_analysis(
             behaviour_key=behaviour_key,
             decompilation={
                 "apktool_output": str(smali_root),
-                "jadx_output": str(java_root),
-                "jadx_status": jadx_result.status,
-                "jadx_exit_code": jadx_result.exit_code,
-                "jadx_java_file_count": jadx_result.java_file_count,
-                "jadx_diagnostics": jadx_result.diagnostics[-20000:],
                 "sha256": _sha256(apk),
                 "method_count": len(methods),
                 "call_edge_count": len(graph.edges),
