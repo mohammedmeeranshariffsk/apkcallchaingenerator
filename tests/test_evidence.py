@@ -6,7 +6,7 @@ from apkcallchaingenerator.behaviour_analysis import ApiIndicatorMatch, Candidat
 from apkcallchaingenerator.callgraph import CallEdge
 from apkcallchaingenerator.candidate_ranking import group_and_rank_candidate_paths
 from apkcallchaingenerator.catalogue import ApiIndicator
-from apkcallchaingenerator.evidence import (
+from apkcallchaingenerator.evidence_index import build_evidence_index\nfrom apkcallchaingenerator.evidence import (
     EvidenceExtractionError,
     build_candidate_evidence,
     candidate_evidence_to_dict,
