@@ -220,6 +220,10 @@ def run_analysis(
             decompilation={
                 "apktool_output": str(smali_root),
                 "jadx_output": str(java_root),
+                "jadx_status": jadx_result.status,
+                "jadx_exit_code": jadx_result.exit_code,
+                "jadx_java_file_count": jadx_result.java_file_count,
+                "jadx_diagnostics": jadx_result.diagnostics[-20000:],
                 "sha256": _sha256(apk),
                 "method_count": len(methods),
                 "call_edge_count": len(graph.edges),
