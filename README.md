@@ -101,6 +101,38 @@ print(evaluation_to_dict(result))
 
 The default model is `gemini-2.5-flash`; it can be overridden with the `model` constructor argument. The evaluator requests structured JSON and validates the assessment, confidence range, required fields, and every cited evidence ID. Assessments are `supported`, `inconclusive`, or `not_supported`. A supported assessment means supported by the supplied static evidence, not proof of runtime execution. The evaluator does not send the APK itself, only the bounded method evidence package.
 
+## LLM observability with Arize Phoenix
+
+Gemini calls can be traced to Arize Phoenix using OpenInference instrumentation. Install the optional dependencies:
+
+```cmd
+python -m pip install -e ".[llm,observability]"
+```
+
+Start Phoenix locally in a separate terminal:
+
+```cmd
+python -m pip install arize-phoenix
+phoenix serve
+```
+
+Enable tracing in the CMD session before running analysis:
+
+```cmd
+set PHOENIX_ENABLED=true
+set PHOENIX_COLLECTOR_ENDPOINT=http://127.0.0.1:4317
+```
+
+By default, Phoenix traces hide prompt and response content while retaining call metadata and available token/latency information. To explicitly capture the full candidate evidence prompt and model response, set:
+
+```cmd
+set PHOENIX_CAPTURE_CONTENT=true
+```
+
+Candidate evidence can contain proprietary APK code. Only enable content capture when the Phoenix instance and its data retention/access controls are appropriate for that data. Tracing is disabled by default and does not affect Gemini evaluation when disabled. Phoenix tracing dependencies are optional.
+
+Phoenix UI: http://127.0.0.1:6006
+
 ## Behaviour catalogue
 
 Edit `config/behaviour_catalogue.yaml` to add behaviour-specific:
