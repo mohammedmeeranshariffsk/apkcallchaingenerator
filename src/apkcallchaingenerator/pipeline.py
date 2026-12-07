@@ -23,6 +23,7 @@ from apkcallchaingenerator.evaluation import (
 )
 from apkcallchaingenerator.evidence import build_candidate_evidence
 from apkcallchaingenerator.reporting import build_analysis_report, write_analysis_report
+from apkcallchaingenerator.observability import configure_phoenix_tracing
 from apkcallchaingenerator.smali import extract_smali_tree
 from apkcallchaingenerator.token_budget import measure_prompt_tokens
 
@@ -103,6 +104,8 @@ def run_analysis(
     if max_candidates < 1 or token_budget < 1 or max_retries < 0:
         raise ValueError("Candidate/token limits must be positive and retries cannot be negative.")
 
+    # Configure the process-global provider before obtaining pipeline tracers.
+    configure_phoenix_tracing()
     tracer = _tracer()
     def span(name):
         return tracer.start_as_current_span(name) if tracer else _NullSpan()
