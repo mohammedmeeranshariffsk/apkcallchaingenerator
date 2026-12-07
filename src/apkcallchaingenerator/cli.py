@@ -45,7 +45,5 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     print(f"Analysis report: {output}")
-    print(f"Candidates: {report['summary']['candidate_count']}")
-    print(f"Evaluated: {report['summary']['evaluated_count']}")
-    print(f"Status counts: {report['summary']['status_counts']}")
+    print(f"Candidates: {len(report['candidates'])}")
     return 0
