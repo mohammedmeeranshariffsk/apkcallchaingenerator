@@ -1,6 +1,6 @@
 # APK Call Chain Generator
 
-A Python tool for analysing Android APK code using Apktool-generated Smali. The project focuses on behaviour-indicator discovery and method-level call-chain evidence.
+A Python tool for analysing Android APKs with Apktool Smali, JADX Java reconstruction, catalogue-driven call-chain discovery, Gemini evidence evaluation, token budgeting, structured reports, and optional Arize Phoenix observability.
 
 ## Current status
 
@@ -15,9 +15,6 @@ Implemented:
 - Bounded Smali evidence extraction for ranked candidate routes, including full method bodies, source/sink API callsites, and internal route calls.
 - Gemini-based candidate evidence evaluation with structured response validation and evidence-reference checking.
 
-Not implemented yet:
-- Connecting decompilation, catalogue analysis, evidence extraction, and LLM evaluation into the end-to-end CLI.
-- A final behaviour-analysis report.
 
 A call path shows call-graph reachability only. It does **not** prove that data from a source reaches a sink or that the path executes at runtime. Extracted Smali is evidence for review; downstream analysis must distinguish supported, inconclusive, and unsupported interpretations.
 
@@ -133,6 +130,71 @@ Candidate evidence can contain proprietary APK code. Only enable content capture
 
 Phoenix UI: http://127.0.0.1:6006
 
+
+## End-to-end analysis
+
+Install the complete feature set into your existing Python environment:
+
+```cmd
+python -m pip install -e ".[dev,llm,observability]"
+```
+
+External tools required:
+- Java/JDK on PATH.
+- Apktool JAR configured in `config/tool_paths.yaml`.
+- JADX installed and its executable available on PATH (or pass `--jadx`).
+
+Set your Gemini key in CMD:
+
+```cmd
+set GEMINI_API_KEY=your-api-key
+```
+
+Run a complete analysis:
+
+```cmd
+python -m apkcallchaingenerator path\to\sample.apk --behaviour sms_exfiltration --token-budget 12000 --max-candidates 30 --max-retries 2
+```
+
+Optional arguments:
+- `--output path\to\report.json`
+- `--model gemini-2.5-flash`
+- `--jadx path\to\jadx.bat`
+- `--apktool-output path\to\smali-output`
+- `--jadx-output path\to\java-output`
+- `--max-depth 30`
+
+The pipeline decodes the APK with Apktool and JADX, parses the Smali methods, builds the method call graph, matches the selected behaviour catalogue entry, groups/ranks candidate routes, and prepares per-candidate evidence. JADX Java method source is the readable primary evidence where a matching declaration can be extracted. Smali method bodies and API invocation metadata remain supplementary bytecode evidence. When JADX method extraction is unavailable, a bounded Java class excerpt may be supplied and is identified as class context in the prompt.
+
+The token budget applies independently to each candidate prompt. The pipeline uses Gemini's token-count endpoint when available; if counting is unavailable, it uses a conservative 3-characters-per-token estimate and labels that estimate in the report. Candidates exceeding the configured budget are recorded as `budget_exceeded`, not silently sent. Model evaluation is retried up to `--max-retries` times after validation or request errors.
+
+The JSON report includes APK SHA-256, decompilation paths, extraction and discovery counts, candidate routes, token measurements, Java/Smali availability, model assessments, cited evidence IDs, retries, latency, failures, and interpretation limits.
+
+## Arize Phoenix observability
+
+Tracing is opt-in and spans the analysis run, decompilation, candidate discovery, evidence preparation, and Gemini candidate evaluation. Gemini SDK instrumentation adds provider-level LLM spans and token/latency metadata where returned by the SDK.
+
+Start Phoenix in another CMD window:
+
+```cmd
+phoenix serve
+```
+
+Enable tracing in the analysis terminal:
+
+```cmd
+set PHOENIX_ENABLED=true
+set PHOENIX_COLLECTOR_ENDPOINT=http://127.0.0.1:4317
+```
+
+Open http://127.0.0.1:6006. Prompt and response contents are hidden by default. To capture full prompts and outputs (which may include decompiled APK code), explicitly set:
+
+```cmd
+set PHOENIX_CAPTURE_CONTENT=true
+```
+
+Use content capture only with an appropriately secured Phoenix instance and retention policy. The optional observability dependencies are installed with the `observability` extra.
+
 ## Behaviour catalogue
 
 Edit `config/behaviour_catalogue.yaml` to add behaviour-specific:
@@ -160,9 +222,13 @@ config/
 src/apkcallchaingenerator/
   catalogue/       # YAML catalogue parsing and validation
   configuration/  # Apktool path configuration
-  decompilation/  # Apktool integration
+  decompilation/  # Apktool and JADX integration
   smali/           # Smali method and invocation parser
   evidence.py      # Bounded candidate method evidence extraction
+  pipeline.py      # End-to-end analysis orchestration
+  token_budget.py  # Token measurement and per-candidate budgets
+  reporting.py     # Structured JSON report generation
+  observability.py # Optional Arize Phoenix tracing
   evaluation.py    # Gemini evaluation and response validation
   behaviour_analysis.py
   callgraph.py
