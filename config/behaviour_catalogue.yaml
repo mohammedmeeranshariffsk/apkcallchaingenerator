@@ -55,3 +55,68 @@ behaviours:
           methods: [openConnection]
         - class: Ljava/net/URLConnection;
           methods: [setDoOutput]
+
+  accessibility_abuse:
+    title: Accessibility Service abuse and attacker-directed interactions
+    description: >
+      Identifies applications that register an Android AccessibilityService,
+      inspect accessibility events or window content, and use accessibility
+      capabilities to automate interactions or perform actions on behalf of
+      an operator. Review service registration and metadata together with
+      event handling, content inspection, node actions, global actions and
+      gesture dispatch. These indicators identify candidate paths for analyst
+      review; they do not by themselves establish malicious intent or prove
+      that an action was executed.
+    sources:
+      strings:
+        - "android.permission.BIND_ACCESSIBILITY_SERVICE"
+        - "android.accessibilityservice.AccessibilityService"
+        - "android.accessibilityservice"
+        - "android.accessibilityservice.AccessibilityService"
+      apis:
+        - class: Landroid/view/accessibility/AccessibilityEvent;
+          methods: [getEventType, getText, getSource, getPackageName, getClassName, getContentDescription]
+        - class: Landroid/view/accessibility/AccessibilityNodeInfo;
+          methods: [getText, getContentDescription, getViewIdResourceName, getPackageName, getClassName, getChild, getParent, findAccessibilityNodeInfosByText, findAccessibilityNodeInfosByViewId]
+        - class: Landroid/accessibilityservice/AccessibilityService;
+          methods: [getRootInActiveWindow, getWindows, getSystemService]
+    transformations:
+      apis:
+        - class: Landroid/view/accessibility/AccessibilityNodeInfo;
+          methods: [getBoundsInScreen, refresh]
+        - class: Landroid/os/Bundle;
+          methods: [putCharSequence, putString, putInt]
+    sinks:
+      strings:
+        - "ACTION_CLICK"
+        - "ACTION_LONG_CLICK"
+        - "ACTION_SET_TEXT"
+        - "ACTION_SCROLL_FORWARD"
+        - "ACTION_SCROLL_BACKWARD"
+        - "GLOBAL_ACTION_BACK"
+        - "GLOBAL_ACTION_HOME"
+        - "GLOBAL_ACTION_RECENTS"
+      apis:
+        - class: Landroid/view/accessibility/AccessibilityNodeInfo;
+          methods: [performAction]
+        - class: Landroid/accessibilityservice/AccessibilityService;
+          methods: [performGlobalAction, dispatchGesture]
+        - class: Landroid/content/ClipboardManager;
+          methods: [setPrimaryClip]
+        - class: Landroid/view/inputmethod/InputMethodManager;
+          methods: [showSoftInput, hideSoftInputFromWindow]
+    supporting_indicators:
+      strings:
+        - "canRetrieveWindowContent"
+        - "canPerformGestures"
+        - "accessibilityFeedbackType"
+        - "accessibilityEventTypes"
+        - "packageNames"
+        - "android:accessibilityFlags"
+        - "android:canRetrieveWindowContent"
+        - "android:canPerformGestures"
+      apis:
+        - class: Landroid/view/accessibility/AccessibilityManager;
+          methods: [getEnabledAccessibilityServiceList, getInstalledAccessibilityServiceList, isEnabled]
+        - class: Landroid/content/Intent;
+          methods: [setComponent, setClassName]
