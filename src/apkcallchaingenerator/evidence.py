@@ -27,8 +27,6 @@ class MethodCodeEvidence:
     end_line: int
     code: str
     truncated: bool
-    java_file: str | None = None
-    java_code: str | None = None
 
 
 @dataclass(frozen=True)
