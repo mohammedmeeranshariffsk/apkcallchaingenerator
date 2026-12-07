@@ -69,16 +69,6 @@ def _evidence_prompt(evidence: CandidateEvidence) -> tuple[str, set[str]]:
 
     for index, item in enumerate(method_items, start=1):
         method = item["method"]
-        if item.get("java_code"):
-            evidence_id = f"J{index}"
-            valid_ids.add(evidence_id)
-            blocks.append(
-                f"[{evidence_id}] JADX JAVA CLASS CONTEXT (decompiler reconstruction; "
-                f"not original source) for {method['class_descriptor']}->"
-                f"{method['name']}{method['descriptor']}\n"
-                f"Location: {item.get('java_file')}\n"
-                f"BEGIN JAVA\n{item['java_code']}\nEND JAVA"
-            )
         evidence_id = f"M{index}"
         valid_ids.add(evidence_id)
         blocks.append(
