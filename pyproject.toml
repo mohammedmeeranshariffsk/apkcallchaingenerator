@@ -18,6 +18,12 @@ dev = [
 llm = [
     "google-genai>=1.0",
 ]
+observability = [
+    "arize-phoenix>=12.0",
+    "openinference-instrumentation-google-genai>=1.0",
+    "opentelemetry-sdk>=1.30",
+    "opentelemetry-exporter-otlp-proto-grpc>=1.30",
+]
 
 [tool.setuptools.packages.find]
 where = ["src"]
