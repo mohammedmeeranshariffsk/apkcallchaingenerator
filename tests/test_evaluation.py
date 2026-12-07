@@ -110,3 +110,24 @@ def test_rejects_empty_model_response(tmp_path):
     evaluator = GeminiCandidateEvaluator(client=FakeGeminiClient("  "))
     with pytest.raises(CandidateEvaluationError, match="empty response"):
         evaluator.evaluate(_evidence(tmp_path))
+
+
+
+def test_prompt_includes_java_primary_and_smali_supplementary_evidence(tmp_path):
+    from dataclasses import replace
+
+    evidence = _evidence(tmp_path)
+    first_method = replace(
+        evidence.methods[0],
+        java_file="app/Sample.java",
+        java_code="private void collect() { readSms(); }",
+    )
+    evidence = replace(evidence, methods=(first_method, *evidence.methods[1:]))
+    prompt, valid_ids = _evidence_prompt(evidence)
+
+    assert "[J1] JADX JAVA" in prompt
+    assert "BEGIN JAVA" in prompt
+    assert "[M1] SMALI BYTECODE EVIDENCE" in prompt
+    assert "BEGIN SMALI" in prompt
+    assert "J1" in valid_ids
+    assert "M1" in valid_ids
