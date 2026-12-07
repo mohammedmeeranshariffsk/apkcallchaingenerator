@@ -6,6 +6,7 @@ candidate evidence may contain proprietary or sensitive APK code.
 
 from __future__ import annotations
 
+import atexit
 import os
 from threading import Lock
 from typing import Any
@@ -13,6 +14,7 @@ from typing import Any
 _lock = Lock()
 _configured = False
 _tracer_provider: Any | None = None
+_shutdown_registered = False
 
 
 class PhoenixConfigurationError(RuntimeError):
@@ -32,7 +34,7 @@ def configure_phoenix_tracing(
       PHOENIX_COLLECTOR_ENDPOINT defaults to http://127.0.0.1:4317.
       PHOENIX_CAPTURE_CONTENT=true records prompt/response content; default false.
     """
-    global _configured, _tracer_provider
+    global _configured, _tracer_provider, _shutdown_registered
 
     if enabled is None:
         enabled = os.getenv("PHOENIX_ENABLED", "").strip().lower() in {
@@ -95,6 +97,9 @@ def configure_phoenix_tracing(
 
         _tracer_provider = provider
         _configured = True
+        if not _shutdown_registered:
+            atexit.register(shutdown_phoenix_tracing)
+            _shutdown_registered = True
         return True
 
 
