@@ -52,8 +52,7 @@ def build_analysis_report(
         "configuration": _plain(configuration),
         "interpretation_limits": [
             "Candidate call chains represent method-level call-graph reachability, not proven data flow.",
-            "Java is JADX-reconstructed source and may contain decompiler inaccuracies.",
-            "Smali is retained as bytecode-level supplementary evidence.",
+            "Smali bytecode is the sole code evidence supplied to the evaluator.",
             "Static evidence does not prove runtime execution or successful exfiltration.",
             "LLM assessments are evidence interpretations and require analyst validation.",
         ],
