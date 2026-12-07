@@ -105,25 +105,50 @@ def _extract_java_method(source: str, method_name: str) -> str | None:
     return None
 
 
+def _extract_java_method(source: str, method_name: str) -> str | None:
+    """Best-effort extraction of a JADX-reconstructed Java method body."""
+    needle = method_name + "("
+    cursor = 0
+    while True:
+        position = source.find(needle, cursor)
+        if position < 0:
+            return None
+        cursor = position + len(needle)
+        depth = 1
+        index = cursor
+        while index < len(source) and depth:
+            if source[index] == "(": depth += 1
+            elif source[index] == ")": depth -= 1
+            index += 1
+        if depth: continue
+        close_paren = index - 1
+        brace = source.find("{", close_paren)
+        semicolon = source.find(";", close_paren)
+        if brace < 0 or (semicolon >= 0 and semicolon < brace) or brace - close_paren > 240:
+            continue
+        line_start = source.rfind("\n", 0, position) + 1
+        prefix = source[line_start:position].strip()
+        if not prefix or "=" in prefix or prefix.endswith(("return", "new")):
+            continue
+        body_depth = 0
+        for finish in range(brace, len(source)):
+            if source[finish] == "{": body_depth += 1
+            elif source[finish] == "}":
+                body_depth -= 1
+                if body_depth == 0:
+                    return source[line_start:finish + 1]
+    return None
+
+
 def _attach_java_evidence(evidence, java_root: Path):
-    """Attach compact JADX Java method evidence, retaining Smali as backup."""
+    """Attach compact Java method evidence; Smali remains bytecode backup."""
     enriched = []
     for item in evidence.methods:
-        java_file, java_source = _java_source_for_method(
-            java_root, item.method.class_descriptor
-        )
+        java_file, java_source = _java_source_for_method(java_root, item.method.class_descriptor)
         if java_source is not None:
-            method_source = _extract_java_method(java_source, item.method.name)
-            # If JADX did not preserve the method name, do not send an unrelated
-            # entire class as if it were the candidate method.
-            java_source = method_source
+            java_source = _extract_java_method(java_source, item.method.name)
         enriched.append(replace(item, java_file=java_file, java_code=java_source))
-    return replace(
-        evidence,
-        methods=tuple(enriched),
-        evidence_scope="jadx_java_primary_smali_supplementary",
-    )
-
+    return replace(evidence, methods=tuple(enriched), evidence_scope="jadx_java_primary_smali_supplementary")
 
 def run_analysis(
     apk_path: str | Path,
