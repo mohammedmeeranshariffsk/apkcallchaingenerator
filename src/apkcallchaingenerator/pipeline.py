@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import hashlib
 import time
-from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
@@ -21,19 +19,10 @@ from apkcallchaingenerator.evaluation import (
     evaluation_to_dict,
 )
 from apkcallchaingenerator.evidence import build_candidate_evidence
-from apkcallchaingenerator.evidence_index import build_evidence_index
 from apkcallchaingenerator.reporting import build_analysis_report, write_analysis_report
 from apkcallchaingenerator.observability import configure_phoenix_tracing
 from apkcallchaingenerator.smali import extract_smali_tree
 from apkcallchaingenerator.token_budget import measure_prompt_tokens
-
-
-def _sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as source:
-        for chunk in iter(lambda: source.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
 
 
 def _tracer():
@@ -91,7 +80,7 @@ def run_analysis(
         if evaluator is None and groups:
             evaluator = GeminiCandidateEvaluator(model=model)
 
-        results, failures = [], []
+        results = []
         for candidate in groups:
             candidate_started = time.perf_counter()
             with span("apk_analysis.candidate.prepare_evidence"):
@@ -100,16 +89,16 @@ def run_analysis(
                 )
                 prompt, _ = _evidence_prompt(evidence)
             measurement = measure_prompt_tokens(prompt, budget=token_budget, client=getattr(evaluator, "_client", None), model=model)
-            base = {
-                "rank": candidate.rank,
-                "heuristic_score": candidate.score,
-                "methods": [f"{m.class_descriptor}->{m.name}{m.descriptor}" for m in candidate.methods],
-                "token_measurement": asdict(measurement),
-                "smali_methods_available": len(evidence.methods),
-                "evidence_index": build_evidence_index(evidence),
-            }
+            call_chain = [
+                f"{method.class_descriptor}->{method.name}{method.descriptor}"
+                for method in candidate.methods
+            ]
             if not measurement.within_budget:
-                results.append({**base, "status": "budget_exceeded", "assessment": None})
+                results.append({
+                    "call_chain": call_chain,
+                    "summary": "Not evaluated because the candidate exceeded the configured token budget.",
+                    "assessment": "not_evaluated",
+                })
                 continue
 
             last_error = None
@@ -122,47 +111,25 @@ def run_analysis(
                         evaluation_span.set_attribute("candidate.assessment", result.assessment)
                         evaluation_span.set_attribute("candidate.confidence", result.confidence)
                     results.append({
-                        **base,
-                        **evaluation_to_dict(result),
-                        "attempts": attempt + 1,
-                        "latency_seconds": round(time.perf_counter() - candidate_started, 3),
+                        "call_chain": call_chain,
+                        "summary": result.summary,
+                        "assessment": result.assessment,
                     })
                     last_error = None
                     break
                 except CandidateEvaluationError as exc:
                     last_error = str(exc)
                     if attempt >= max_retries:
-                        failures.append({**base, "error": last_error, "attempts": attempt + 1})
-                        results.append({**base, "status": "failed", "assessment": None})
-            if last_error and not any(r.get("rank") == candidate.rank for r in results):
-                results.append({**base, "status": "failed", "assessment": None})
+                        results.append({
+                            "call_chain": call_chain,
+                            "summary": "Not evaluated because the LLM evaluation failed.",
+                            "assessment": "not_evaluated",
+                        })
+
 
         report = build_analysis_report(
-            apk_path=apk,
-            behaviour_key=behaviour_key,
-            decompilation={
-                "apktool_output": str(smali_root),
-                "sha256": _sha256(apk),
-                "method_count": len(methods),
-                "call_edge_count": len(graph.edges),
-            },
-            discovery={
-                "source_matches": len(analysis.sources),
-                "transformation_matches": len(analysis.transformations),
-                "sink_matches": len(analysis.sinks),
-                "supporting_matches": len(analysis.supporting_indicators),
-                "raw_candidate_paths": len(analysis.candidate_paths),
-                "candidate_count": len(groups),
-            },
-            evaluations=results,
-            failures=failures,
-            configuration={
-                "model": model,
-                "max_candidates": max_candidates,
-                "max_depth": max_depth,
-                "token_budget": token_budget,
-                "max_retries": max_retries,
-            },
+            behaviour_title=behaviour.title,
+            candidates=results,
         )
         destination = Path(output_path) if output_path else Path("build") / "reports" / f"{apk.stem}.analysis.json"
         return report, write_analysis_report(report, destination)
