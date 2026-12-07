@@ -72,7 +72,6 @@ behaviours:
         - "android.permission.BIND_ACCESSIBILITY_SERVICE"
         - "android.accessibilityservice.AccessibilityService"
         - "android.accessibilityservice"
-        - "android.accessibilityservice.AccessibilityService"
       apis:
         - class: Landroid/view/accessibility/AccessibilityEvent;
           methods: [getEventType, getText, getSource, getPackageName, getClassName, getContentDescription]
