@@ -164,7 +164,7 @@ Optional arguments:
 - `--jadx-output path\to\java-output`
 - `--max-depth 30`
 
-The pipeline decodes the APK with Apktool and JADX, parses the Smali methods, builds the method call graph, matches the selected behaviour catalogue entry, groups/ranks candidate routes, and prepares per-candidate evidence. JADX Java method source is the readable primary evidence where a matching declaration can be extracted. Smali method bodies and API invocation metadata remain supplementary bytecode evidence. When JADX method extraction is unavailable, a bounded Java class excerpt may be supplied and is identified as class context in the prompt.
+The pipeline decodes the APK with Apktool and JADX, parses the Smali methods, builds the method call graph, matches the selected behaviour catalogue entry, groups/ranks candidate routes, and prepares per-candidate evidence. JADX Java method source is the readable primary evidence where a matching declaration can be extracted. Smali method bodies and API invocation metadata remain supplementary bytecode evidence. When JADX method extraction is unavailable for a method, its Java evidence is omitted and the Smali method body remains available; the report records Java method availability per candidate.
 
 The token budget applies independently to each candidate prompt. The pipeline uses Gemini's token-count endpoint when available; if counting is unavailable, it uses a conservative 3-characters-per-token estimate and labels that estimate in the report. Candidates exceeding the configured budget are recorded as `budget_exceeded`, not silently sent. Model evaluation is retried up to `--max-retries` times after validation or request errors.
 
