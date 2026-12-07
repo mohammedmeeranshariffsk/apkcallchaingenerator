@@ -8,6 +8,7 @@ from dataclasses import asdict, dataclass
 from typing import Any, Protocol
 
 from apkcallchaingenerator.evidence import CandidateEvidence
+from apkcallchaingenerator.observability import configure_phoenix_tracing
 
 
 class CandidateEvaluationError(ValueError):
@@ -236,6 +237,9 @@ class GeminiCandidateEvaluator:
                 raise CandidateEvaluationError(
                     "GEMINI_API_KEY is not set. Set it as an environment variable."
                 )
+            # Instrument Google GenAI before constructing its client.
+            # Phoenix remains optional and disabled unless explicitly enabled.
+            configure_phoenix_tracing()
             try:
                 from google import genai
             except ImportError as exc:
