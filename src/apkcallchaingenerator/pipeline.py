@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import time
 from pathlib import Path
 from typing import Any
 
@@ -16,7 +15,6 @@ from apkcallchaingenerator.evaluation import (
     CandidateEvaluationError,
     GeminiCandidateEvaluator,
     _evidence_prompt,
-    evaluation_to_dict,
 )
 from apkcallchaingenerator.evidence import build_candidate_evidence
 from apkcallchaingenerator.reporting import build_analysis_report, write_analysis_report
@@ -82,7 +80,6 @@ def run_analysis(
 
         results = []
         for candidate in groups:
-            candidate_started = time.perf_counter()
             with span("apk_analysis.candidate.prepare_evidence"):
                 evidence = build_candidate_evidence(
                     smali_root, methods, candidate, behaviour_key=behaviour_key
