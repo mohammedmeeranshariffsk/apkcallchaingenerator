@@ -63,24 +63,65 @@ def _java_source_for_method(java_root: Path, class_descriptor: str) -> tuple[str
     return candidate.relative_to(java_root).as_posix(), text
 
 
-def _attach_java_evidence(evidence, java_root: Path):
-    """Attach matching JADX class source to each route method.
+def _extract_java_method(source: str, method_name: str) -> str | None:
+    """Best-effort extraction of a decompiled Java method declaration/body."""
+    needle = method_name + "("
+    cursor = 0
+    while True:
+        position = source.find(needle, cursor)
+        if position < 0:
+            return None
+        cursor = position + len(needle)
+        depth = 1
+        index = cursor
+        while index < len(source) and depth:
+            if source[index] == "(":
+                depth += 1
+            elif source[index] == ")":
+                depth -= 1
+            index += 1
+        if depth:
+            continue
+        close_paren = index - 1
+        brace = source.find("{", close_paren)
+        semicolon = source.find(";", close_paren)
+        if brace < 0 or (semicolon >= 0 and semicolon < brace) or brace - close_paren > 240:
+            continue
+        # Reject ordinary call sites: declarations have a type/modifier prefix
+        # on the same line and no statement terminator before the body.
+        line_start = source.rfind("\n", 0, position) + 1
+        prefix = source[line_start:position].strip()
+        if not prefix or "=" in prefix or prefix.endswith(("return", "new")):
+            continue
+        body_depth = 0
+        for finish in range(brace, len(source)):
+            if source[finish] == "{":
+                body_depth += 1
+            elif source[finish] == "}":
+                body_depth -= 1
+                if body_depth == 0:
+                    return source[line_start:finish + 1]
+    return None
 
-    Full class source is bounded; method-level matching is deliberately not
-    guessed from obfuscated Java syntax. The prompt identifies it as class
-    context and retains the exact Smali method body for bytecode verification.
-    """
+
+def _attach_java_evidence(evidence, java_root: Path):
+    """Attach compact JADX Java method evidence, retaining Smali as backup."""
     enriched = []
     for item in evidence.methods:
-        java_file, java_source = _java_source_for_method(java_root, item.method.class_descriptor)
+        java_file, java_source = _java_source_for_method(
+            java_root, item.method.class_descriptor
+        )
         if java_source is not None:
-            # Keep context compact; method declarations and nearby code are
-            # retained by bounded head/tail selection to avoid whole huge files.
-            limit = 9000
-            if len(java_source) > limit:
-                java_source = java_source[:limit] + "\n/* JADX class source truncated */"
+            method_source = _extract_java_method(java_source, item.method.name)
+            # If JADX did not preserve the method name, do not send an unrelated
+            # entire class as if it were the candidate method.
+            java_source = method_source
         enriched.append(replace(item, java_file=java_file, java_code=java_source))
-    return replace(evidence, methods=tuple(enriched), evidence_scope="jadx_java_primary_smali_supplementary")
+    return replace(
+        evidence,
+        methods=tuple(enriched),
+        evidence_scope="jadx_java_primary_smali_supplementary",
+    )
 
 
 def run_analysis(
