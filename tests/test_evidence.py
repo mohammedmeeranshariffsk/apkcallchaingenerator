@@ -135,3 +135,18 @@ def test_rejects_unsafe_smali_paths(tmp_path):
             root, (unsafe_definition, definitions[1]), candidate,
             behaviour_key="sms_exfiltration",
         )
+
+def test_evidence_index_uses_only_smali_identifiers(tmp_path):
+    root, definitions, candidate, reader, sender = _fixture(tmp_path)
+    evidence = build_candidate_evidence(
+        root, definitions, candidate, behaviour_key="sms_exfiltration"
+    )
+
+    index = build_evidence_index(evidence)
+
+    assert {"M1", "M2", "A1", "A2", "C1"} <= set(index)
+    assert all(not key.startswith("J") for key in index)
+    assert index["M1"]["kind"] == "smali_method"
+    assert index["M1"]["method"].endswith("->read()V")
+    assert index["M2"]["method"].endswith("->send()V")
+
