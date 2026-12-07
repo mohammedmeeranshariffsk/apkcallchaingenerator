@@ -41,4 +41,5 @@ def decompile_java(
         raise JadxDecompilationError(
             f"JADX completed but produced no Java files in {destination}"
         )
-    return destination
+    sources_dir = destination / "sources"
+    return sources_dir if sources_dir.is_dir() else destination
