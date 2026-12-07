@@ -90,6 +90,18 @@ def run_analysis(
                 f"{method.class_descriptor}->{method.name}{method.descriptor}"
                 for method in candidate.methods
             ]
+            # The route methods end at the APK method that invokes the sink.
+            # Include the matched external sink API call(s) as the final hop(s)
+            # so the reviewer can see the actual operation, not just its wrapper.
+            sink_calls = dict.fromkeys(
+                (
+                    f"{path.sink.invocation.target.class_descriptor}->"
+                    f"{path.sink.invocation.target.name}"
+                    f"{path.sink.invocation.target.descriptor}"
+                )
+                for path in candidate.paths
+            )
+            call_chain.extend(sink_calls)
             if not measurement.within_budget:
                 results.append({
                     "call_chain": call_chain,
