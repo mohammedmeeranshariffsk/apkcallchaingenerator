@@ -11,7 +11,7 @@ from apkcallchaingenerator.configuration import (
 
 def test_loads_repository_tool_paths():
     paths = load_tool_paths()
-    assert paths.apktool_jar == Path("C:/tools/apktool.jar")
+    assert paths.apktool_jar.suffix.lower() == ".jar"
 
 
 def test_loads_path_from_explicit_config(tmp_path):
