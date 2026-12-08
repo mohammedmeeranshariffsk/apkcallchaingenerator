@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
@@ -10,6 +11,7 @@ from apkcallchaingenerator.evaluation import (
     evaluation_to_dict,
 )
 from apkcallchaingenerator.evidence import build_candidate_evidence
+from apkcallchaingenerator.static_indicators import StaticIndicatorMatch
 from test_evidence import _fixture
 
 
@@ -121,3 +123,27 @@ def test_prompt_uses_smali_as_the_only_code_evidence(tmp_path):
     assert "[J1]" not in prompt
     assert "BEGIN JAVA" not in prompt
     assert valid_ids == {"M1", "M2", "A1", "A2", "C1"}
+
+
+
+def test_prompt_includes_package_indicators_as_separate_citations(tmp_path):
+    evidence = _evidence(tmp_path)
+    evidence = replace(
+        evidence,
+        static_indicators=(
+            StaticIndicatorMatch(
+                role="source",
+                kind="manifest_permission",
+                value="android.permission.READ_SMS",
+                file="AndroidManifest.xml",
+                line_number=4,
+            ),
+        ),
+    )
+
+    prompt, valid_ids = _evidence_prompt(evidence)
+
+    assert "[S1] PACKAGE-LEVEL STATIC INDICATOR" in prompt
+    assert "android.permission.READ_SMS" in prompt
+    assert "not a callsite or proof of data flow" in prompt
+    assert "S1" in valid_ids
