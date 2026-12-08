@@ -195,6 +195,13 @@ behaviours:
       strings:
         - "ANDROID_ID"
         - "BATTERY_PROPERTY_CAPACITY"
+        - "Build.MODEL"
+        - "Build.MANUFACTURER"
+        - "Build.BRAND"
+        - "Build.DEVICE"
+        - "Build.FINGERPRINT"
+        - "Build.VERSION.RELEASE"
+        - "Build.VERSION.SDK_INT"
         - "phone"
         - "phone1"
         - "batterystats"
@@ -216,13 +223,10 @@ behaviours:
         - "tel:*"
         - "USSD"
         - "*"
-      apis:
-        - class: Landroid/telephony/TelephonyManager;
-          methods: [sendUssdRequest]
-        - class: Landroid/net/Uri;
-          methods: [parse, encode]
     transformations:
       apis:
+        - class: Landroid/net/Uri;
+          methods: [parse, encode]
         - class: Ljava/lang/String;
           methods: [concat, format, valueOf]
         - class: Ljava/lang/StringBuilder;
@@ -314,6 +318,8 @@ behaviours:
       apis:
         - class: Landroid/net/Uri;
           methods: [parse, encode]
+        - class: Landroid/content/Intent;
+          methods: [setAction, setData, setDataAndType]
         - class: Ljava/lang/String;
           methods: [concat, format, valueOf]
     sinks:
@@ -393,7 +399,9 @@ behaviours:
         - class: Landroid/view/accessibility/AccessibilityNodeInfo;
           methods: [getText, getContentDescription, getViewIdResourceName]
         - class: Landroid/inputmethodservice/InputMethodService;
-          methods: [onStartInput, onUpdateSelection, onKeyDown, onKeyUp]
+          methods: [getCurrentInputConnection, onStartInput, onUpdateSelection]
+        - class: Landroid/view/inputmethod/InputConnection;
+          methods: [getTextBeforeCursor, getTextAfterCursor, getSelectedText]
         - class: Landroid/view/View;
           methods: [onKeyDown, onKeyUp, onKeyPreIme]
         - class: Landroid/content/ClipboardManager;
@@ -616,7 +624,7 @@ behaviours:
         - android.permission.RECORD_AUDIO
       apis:
         - class: Landroid/media/MediaRecorder;
-          methods: [<init>, setAudioSource, setOutputFormat, setAudioEncoder, setOutputFile, prepare, start]
+          methods: [<init>, setAudioSource, setOutputFormat, setAudioEncoder, prepare, start]
         - class: Landroid/media/AudioRecord;
           methods: [<init>, startRecording, read, getRecordingState]
     transformations:
@@ -630,7 +638,7 @@ behaviours:
     sinks:
       apis:
         - class: Landroid/media/MediaRecorder;
-          methods: [stop, release]
+          methods: [setOutputFile, stop, release]
         - class: Ljava/io/FileOutputStream;
           methods: [write]
         - class: Ljava/net/URLConnection;
