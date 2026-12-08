@@ -92,3 +92,26 @@ def test_invalid_yaml_structure_is_rejected(tmp_path):
 
     with pytest.raises(CatalogueError, match="behaviours must be a YAML mapping"):
         load_catalogue(invalid_catalogue)
+
+
+
+def test_duplicate_yaml_keys_are_rejected(tmp_path):
+    invalid_catalogue = tmp_path / "duplicate_keys.yaml"
+    invalid_catalogue.write_text(
+        """
+version: 1
+behaviours:
+  example:
+    title: Example
+    description: Example behaviour
+    sources:
+      apis:
+        - class: Landroid/content/ContentResolver;
+          methods: [query]
+          methods: [insert]
+""",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(CatalogueError, match="duplicate key"):
+        load_catalogue(invalid_catalogue)
