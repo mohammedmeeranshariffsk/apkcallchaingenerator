@@ -513,7 +513,6 @@ behaviours:
           methods: [getInputStream]
         - class: Lokhttp3/ResponseBody;
           methods: [bytes, string, byteStream]
-          methods: [newCall, newWebSocket]
         - class: Lokhttp3/Call;
           methods: [execute, enqueue]
         - class: Lokhttp3/WebSocket;
