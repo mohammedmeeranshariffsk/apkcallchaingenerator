@@ -21,6 +21,7 @@ from apkcallchaingenerator.evidence import build_candidate_evidence
 from apkcallchaingenerator.reporting import build_analysis_report, write_analysis_report
 from apkcallchaingenerator.observability import configure_phoenix_tracing
 from apkcallchaingenerator.smali import extract_smali_tree
+from apkcallchaingenerator.static_indicators import scan_static_indicators
 from apkcallchaingenerator.token_budget import measure_prompt_tokens
 
 
@@ -94,6 +95,17 @@ def run_analysis(
                 f"Unknown behaviour '{behaviour_key}'. Available: {', '.join(catalogue.behaviours)}"
             )
         behaviour = catalogue.behaviours[behaviour_key]
+        with span("apk_analysis.scan_static_indicators") as indicator_span:
+            static_indicators = scan_static_indicators(smali_root, behaviour)
+            indicator_span.set_attribute("indicators.total_match_count", len(static_indicators))
+            for role in ("source", "transformation", "sink", "supporting"):
+                role_matches = [item for item in static_indicators if item.role == role]
+                indicator_span.set_attribute(f"indicators.{role}_match_count", len(role_matches))
+                indicator_span.set_attribute(
+                    f"indicators.{role}_matches",
+                    [f"{item.kind}:{item.value}@{item.file}:{item.line_number}" for item in role_matches],
+                )
+            _mark_span_ok(indicator_span)
         with span("apk_analysis.discover_candidates") as discovery_span:
             path_limit = max_candidates * 20
             analysis = analyze_behaviour(graph, behaviour, max_paths=path_limit, max_depth=max_depth)
@@ -105,6 +117,7 @@ def run_analysis(
             discovery_span.set_attribute("discovery.transformation_match_count", len(analysis.transformations))
             discovery_span.set_attribute("discovery.sink_match_count", len(analysis.sinks))
             discovery_span.set_attribute("discovery.supporting_match_count", len(analysis.supporting_indicators))
+            discovery_span.set_attribute("discovery.static_indicator_match_count", len(static_indicators))
             def describe_api(item):
                 target = item.invocation.target
                 return f"{target.class_descriptor}->{target.name}{target.descriptor}"
@@ -220,6 +233,7 @@ def run_analysis(
                         [f"{item.method.class_descriptor}->{item.method.name}{item.method.descriptor}" for item in evidence.methods],
                     )
                     preparation_span.set_attribute("evidence.api_call_count", len(evidence.api_calls))
+                    preparation_span.set_attribute("evidence.static_indicator_count", len(evidence.static_indicators))
                     preparation_span.set_attribute(
                         "evidence.api_calls",
                         [f"{item.role}:{item.caller.class_descriptor}->{item.caller.name}{item.caller.descriptor} => {item.target.class_descriptor}->{item.target.name}{item.target.descriptor} @ {item.smali_file}:{item.line_number}" for item in evidence.api_calls],
