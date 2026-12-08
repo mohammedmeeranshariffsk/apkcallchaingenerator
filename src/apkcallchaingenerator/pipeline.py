@@ -105,6 +105,22 @@ def run_analysis(
             discovery_span.set_attribute("discovery.transformation_match_count", len(analysis.transformations))
             discovery_span.set_attribute("discovery.sink_match_count", len(analysis.sinks))
             discovery_span.set_attribute("discovery.supporting_match_count", len(analysis.supporting_indicators))
+            discovery_span.set_attribute(
+                "discovery.source_apis",
+                [f"{item.invocation.target.class_descriptor}->{item.invocation.target.name}{item.invocation.target.descriptor}" for item in analysis.sources],
+            )
+            discovery_span.set_attribute(
+                "discovery.sink_apis",
+                [f"{item.invocation.target.class_descriptor}->{item.invocation.target.name}{item.invocation.target.descriptor}" for item in analysis.sinks],
+            )
+            discovery_span.set_attribute(
+                "discovery.transformation_apis",
+                [f"{item.invocation.target.class_descriptor}->{item.invocation.target.name}{item.invocation.target.descriptor}" for item in analysis.transformations],
+            )
+            discovery_span.set_attribute(
+                "discovery.supporting_apis",
+                [f"{item.invocation.target.class_descriptor}->{item.invocation.target.name}{item.invocation.target.descriptor}" for item in analysis.supporting_indicators],
+            )
             discovery_span.set_attribute("discovery.candidate_path_count", len(analysis.candidate_paths))
             discovery_span.set_attribute("discovery.path_limit", path_limit)
             discovery_span.set_attribute("discovery.path_limit_reached", len(analysis.candidate_paths) >= path_limit)
@@ -138,8 +154,20 @@ def run_analysis(
                 )
                 prompt, _ = _evidence_prompt(evidence)
                 preparation_span.set_attribute("evidence.method_count", len(evidence.methods))
+                preparation_span.set_attribute(
+                    "evidence.methods",
+                    [f"{item.method.class_descriptor}->{item.method.name}{item.method.descriptor}" for item in evidence.methods],
+                )
                 preparation_span.set_attribute("evidence.api_call_count", len(evidence.api_calls))
+                preparation_span.set_attribute(
+                    "evidence.api_calls",
+                    [f"{item.role}:{item.caller.class_descriptor}->{item.caller.name}{item.caller.descriptor} => {item.target.class_descriptor}->{item.target.name}{item.target.descriptor} @ {item.smali_file}:{item.line_number}" for item in evidence.api_calls],
+                )
                 preparation_span.set_attribute("evidence.route_call_count", len(evidence.route_calls))
+                preparation_span.set_attribute(
+                    "evidence.route_calls",
+                    [f"{item.caller.class_descriptor}->{item.caller.name}{item.caller.descriptor} => {item.callee.class_descriptor}->{item.callee.name}{item.callee.descriptor} @ {item.smali_file}:{item.line_number}" for item in evidence.route_calls],
+                )
                 preparation_span.set_attribute("evidence.character_count", evidence.total_characters)
                 preparation_span.set_attribute("evidence.truncated", evidence.truncated)
                 preparation_span.set_attribute(
