@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import hashlib
 from typing import Any
 
 from apkcallchaingenerator.behaviour_analysis import analyze_behaviour
@@ -56,36 +57,95 @@ def run_analysis(
     def span(name):
         return tracer.start_as_current_span(name) if tracer else _NullSpan()
 
-    with span("apk_analysis.run"):
-        with span("apk_analysis.decompile.apktool"):
+    with span("apk_analysis.run") as run_span:
+        run_span.set_attribute("apk.filename", apk.name)
+        run_span.set_attribute("apk.size_bytes", apk.stat().st_size)
+        run_span.set_attribute("analysis.behaviour", behaviour_key)
+        run_span.set_attribute("analysis.model", model)
+        run_span.set_attribute("analysis.max_candidates", max_candidates)
+        run_span.set_attribute("analysis.max_depth", max_depth)
+        run_span.set_attribute("analysis.token_budget", token_budget)
+        run_span.set_attribute("analysis.max_retries", max_retries)
+
+        with span("apk_analysis.decompile.apktool") as decompile_span:
             tool_paths = load_tool_paths()
             smali_root = decompile_apk(apk, tool_paths, apktool_output)
-        with span("apk_analysis.extract_smali"):
+            decompile_span.set_attribute("decompilation.output_directory", str(smali_root))
+        with span("apk_analysis.extract_smali") as extract_span:
             methods = extract_smali_tree(smali_root)
             graph = build_call_graph(methods)
+            extract_span.set_attribute("smali.method_count", len(methods))
+            extract_span.set_attribute("call_graph.method_count", len(graph.defined_methods))
+            extract_span.set_attribute("call_graph.edge_count", len(graph.edges))
         catalogue = load_catalogue()
         if behaviour_key not in catalogue.behaviours:
             raise ValueError(
                 f"Unknown behaviour '{behaviour_key}'. Available: {', '.join(catalogue.behaviours)}"
             )
         behaviour = catalogue.behaviours[behaviour_key]
-        with span("apk_analysis.discover_candidates"):
-            analysis = analyze_behaviour(graph, behaviour, max_paths=max_candidates * 20, max_depth=max_depth)
-            groups = group_and_rank_candidate_paths(
+        with span("apk_analysis.discover_candidates") as discovery_span:
+            path_limit = max_candidates * 20
+            analysis = analyze_behaviour(graph, behaviour, max_paths=path_limit, max_depth=max_depth)
+            ranked_groups = group_and_rank_candidate_paths(
                 analysis.candidate_paths, analysis.transformations, analysis.supporting_indicators
-            )[:max_candidates]
+            )
+            groups = ranked_groups[:max_candidates]
+            discovery_span.set_attribute("discovery.source_match_count", len(analysis.sources))
+            discovery_span.set_attribute("discovery.transformation_match_count", len(analysis.transformations))
+            discovery_span.set_attribute("discovery.sink_match_count", len(analysis.sinks))
+            discovery_span.set_attribute("discovery.supporting_match_count", len(analysis.supporting_indicators))
+            discovery_span.set_attribute("discovery.candidate_path_count", len(analysis.candidate_paths))
+            discovery_span.set_attribute("discovery.path_limit", path_limit)
+            discovery_span.set_attribute("discovery.path_limit_reached", len(analysis.candidate_paths) >= path_limit)
+            discovery_span.set_attribute("discovery.ranked_group_count", len(ranked_groups))
+            discovery_span.set_attribute("discovery.selected_candidate_count", len(groups))
+            discovery_span.set_attribute("discovery.candidate_limit_applied", len(ranked_groups) > max_candidates)
 
+        run_span.set_attribute("analysis.selected_candidate_count", len(groups))
         if evaluator is None and groups:
             evaluator = GeminiCandidateEvaluator(model=model)
 
         results = []
+        evaluated_count = 0
+        budget_skipped_count = 0
+        evaluation_failed_count = 0
         for candidate in groups:
-            with span("apk_analysis.candidate.prepare_evidence"):
+            candidate_key = "|".join(
+                f"{method.class_descriptor}->{method.name}{method.descriptor}"
+                for method in candidate.methods
+            )
+            candidate_id = hashlib.sha256(candidate_key.encode("utf-8")).hexdigest()[:16]
+            with span("apk_analysis.candidate.prepare_evidence") as preparation_span:
+                preparation_span.set_attribute("candidate.id", candidate_id)
+                preparation_span.set_attribute("candidate.rank", candidate.rank)
+                preparation_span.set_attribute("candidate.heuristic_score", candidate.score)
+                preparation_span.set_attribute("candidate.method_count", len(candidate.methods))
+                preparation_span.set_attribute("candidate.path_variant_count", len(candidate.paths))
                 evidence = build_candidate_evidence(
                     smali_root, methods, candidate, behaviour_key=behaviour_key
                 )
                 prompt, _ = _evidence_prompt(evidence)
-            measurement = measure_prompt_tokens(prompt, budget=token_budget, client=getattr(evaluator, "_client", None), model=model)
+                preparation_span.set_attribute("evidence.method_count", len(evidence.methods))
+                preparation_span.set_attribute("evidence.api_call_count", len(evidence.api_calls))
+                preparation_span.set_attribute("evidence.route_call_count", len(evidence.route_calls))
+                preparation_span.set_attribute("evidence.character_count", evidence.total_characters)
+                preparation_span.set_attribute("evidence.truncated", evidence.truncated)
+                preparation_span.set_attribute(
+                    "evidence.truncated_method_count",
+                    sum(1 for item in evidence.methods if item.truncated),
+                )
+                preparation_span.set_attribute("prompt.character_count", len(prompt))
+            with span("apk_analysis.candidate.measure_tokens") as token_span:
+                measurement = measure_prompt_tokens(
+                    prompt, budget=token_budget,
+                    client=getattr(evaluator, "_client", None), model=model
+                )
+                token_span.set_attribute("candidate.id", candidate_id)
+                token_span.set_attribute("candidate.rank", candidate.rank)
+                token_span.set_attribute("tokens.input", measurement.input_tokens)
+                token_span.set_attribute("tokens.budget", measurement.budget)
+                token_span.set_attribute("tokens.within_budget", measurement.within_budget)
+                token_span.set_attribute("tokens.measurement_method", measurement.method)
             call_chain = [
                 f"{method.class_descriptor}->{method.name}{method.descriptor}"
                 for method in candidate.methods
@@ -103,6 +163,8 @@ def run_analysis(
             )
             call_chain.extend(sink_calls)
             if not measurement.within_budget:
+                budget_skipped_count += 1
+                run_span.set_attribute("analysis.budget_skipped_count", budget_skipped_count)
                 results.append({
                     "call_chain": call_chain,
                     "summary": "Not evaluated because the candidate exceeded the configured token budget.",
@@ -114,11 +176,20 @@ def run_analysis(
             for attempt in range(max_retries + 1):
                 try:
                     with span(f"apk_analysis.llm.evaluate_candidate.attempt_{attempt + 1}") as evaluation_span:
-                        result = evaluator.evaluate(evidence)
+                        evaluation_span.set_attribute("candidate.id", candidate_id)
                         evaluation_span.set_attribute("candidate.rank", candidate.rank)
+                        evaluation_span.set_attribute("candidate.heuristic_score", candidate.score)
                         evaluation_span.set_attribute("candidate.input_tokens", measurement.input_tokens)
+                        evaluation_span.set_attribute("candidate.retry_index", attempt)
+                        evaluation_span.set_attribute("candidate.retry_limit", max_retries)
+                        result = evaluator.evaluate(evidence)
                         evaluation_span.set_attribute("candidate.assessment", result.assessment)
                         evaluation_span.set_attribute("candidate.confidence", result.confidence)
+                        evaluation_span.set_attribute("candidate.model", result.model)
+                        evaluation_span.set_attribute("candidate.evidence_reference_count", len(result.evidence_references))
+                        evaluation_span.set_attribute("candidate.missing_evidence_count", len(result.missing_evidence))
+                        evaluation_span.set_attribute("candidate.limitation_count", len(result.limitations))
+                    evaluated_count += 1
                     results.append({
                         "call_chain": call_chain,
                         "summary": result.summary,
@@ -129,6 +200,8 @@ def run_analysis(
                 except CandidateEvaluationError as exc:
                     last_error = str(exc)
                     if attempt >= max_retries:
+                        evaluation_failed_count += 1
+                        run_span.set_attribute("analysis.evaluation_failed_count", evaluation_failed_count)
                         results.append({
                             "call_chain": call_chain,
                             "summary": "Not evaluated because the LLM evaluation failed.",
@@ -140,6 +213,14 @@ def run_analysis(
             behaviour_title=behaviour.title,
             candidates=results,
         )
+        run_span.set_attribute("analysis.evaluated_count", evaluated_count)
+        run_span.set_attribute("analysis.budget_skipped_count", budget_skipped_count)
+        run_span.set_attribute("analysis.evaluation_failed_count", evaluation_failed_count)
+        run_span.set_attribute("analysis.report_candidate_count", len(results))
+        run_span.set_attribute("analysis.report_supported_count", sum(1 for item in results if item["assessment"] == "supported"))
+        run_span.set_attribute("analysis.report_inconclusive_count", sum(1 for item in results if item["assessment"] == "inconclusive"))
+        run_span.set_attribute("analysis.report_not_supported_count", sum(1 for item in results if item["assessment"] == "not_supported"))
+        run_span.set_attribute("analysis.report_not_evaluated_count", sum(1 for item in results if item["assessment"] == "not_evaluated"))
         destination = Path(output_path) if output_path else Path("build") / "reports" / f"{apk.stem}.analysis.json"
         return report, write_analysis_report(report, destination)
 
