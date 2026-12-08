@@ -160,7 +160,9 @@ behaviours:
         - android.permission.PACKAGE_USAGE_STATS
       apis:
         - class: Landroid/telephony/TelephonyManager;
-          methods: [getLine1Number, getDeviceId, getImei, getMeid, getSubscriberId, getSimSerialNumber, getNetworkOperatorName, getNetworkOperator, getPhoneType, getSimOperator, getPhoneCount]
+          methods: [getLine1Number, getDeviceId, getImei, getMeid, getSubscriberId, getSimSerialNumber, getNetworkOperatorName, getNetworkOperator, getNetworkCountryIso, getPhoneType, getSimOperator, getSimOperatorName, getSimCountryIso, getPhoneCount]
+        - class: Landroid/telephony/SubscriptionManager;
+          methods: [getPhoneNumber]
         - class: Landroid/provider/Settings$Secure;
           methods: [getString]
         - class: Landroid/os/BatteryManager;
@@ -505,13 +507,12 @@ behaviours:
         - "wss://"
         - "https://"
       apis:
-        - class: Ljava/net/URL;
-          methods: [<init>, openConnection]
         - class: Ljava/net/URLConnection;
-          methods: [connect, getInputStream, getOutputStream]
+          methods: [getInputStream]
         - class: Ljava/net/HttpURLConnection;
-          methods: [setRequestMethod, getResponseCode, getInputStream, getOutputStream]
-        - class: Lokhttp3/OkHttpClient;
+          methods: [getInputStream]
+        - class: Lokhttp3/ResponseBody;
+          methods: [bytes, string, byteStream]
           methods: [newCall, newWebSocket]
         - class: Lokhttp3/Call;
           methods: [execute, enqueue]
@@ -545,6 +546,13 @@ behaviours:
         - "heartbeat"
         - "register"
         - "device_id"
+      apis:
+        - class: Ljava/net/URL;
+          methods: [<init>, openConnection]
+        - class: Ljava/net/URLConnection;
+          methods: [connect]
+        - class: Lokhttp3/OkHttpClient;
+          methods: [newCall, newWebSocket]
 
   remote_command_execution:
     title: Remote command dispatch and execution
