@@ -13,6 +13,32 @@ class CatalogueError(ValueError):
     """Raised when the behaviour catalogue is missing or malformed."""
 
 
+class _UniqueKeyLoader(yaml.SafeLoader):
+    """Safe YAML loader that rejects duplicate mapping keys."""
+
+
+def _construct_unique_mapping(loader, node, deep=False):
+    loader.flatten_mapping(node)
+    mapping = {}
+    for key_node, value_node in node.value:
+        key = loader.construct_object(key_node, deep=deep)
+        if key in mapping:
+            raise yaml.constructor.ConstructorError(
+                "while constructing a mapping",
+                node.start_mark,
+                f"found duplicate key {key!r}",
+                key_node.start_mark,
+            )
+        mapping[key] = loader.construct_object(value_node, deep=deep)
+    return mapping
+
+
+_UniqueKeyLoader.add_constructor(
+    yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG,
+    _construct_unique_mapping,
+)
+
+
 @dataclass(frozen=True)
 class StringIndicator:
     value: str
@@ -118,7 +144,7 @@ def load_catalogue(path: str | Path | None = None) -> Catalogue:
 
     try:
         with catalogue_path.open("r", encoding="utf-8") as catalogue_file:
-            raw_catalogue = yaml.safe_load(catalogue_file)
+            raw_catalogue = yaml.load(catalogue_file, Loader=_UniqueKeyLoader)
     except (OSError, yaml.YAMLError) as exc:
         raise CatalogueError(f"Could not read behaviour catalogue: {exc}") from exc
 
