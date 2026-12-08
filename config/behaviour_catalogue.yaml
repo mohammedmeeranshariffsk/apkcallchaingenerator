@@ -173,8 +173,6 @@ behaviours:
           methods: [getSystemService]
     transformations:
       apis:
-        - class: Landroid/os/Build;
-          methods: []
         - class: Landroid/util/Base64;
           methods: [encode, encodeToString]
         - class: Ljavax/crypto/Cipher;
@@ -504,7 +502,7 @@ behaviours:
         - "https://"
       apis:
         - class: Ljava/net/URL;
-          methods: [<URL_INIT>, openConnection]
+          methods: [<init>, openConnection]
         - class: Ljava/net/URLConnection;
           methods: [connect, getInputStream, getOutputStream]
         - class: Ljava/net/HttpURLConnection;
@@ -620,7 +618,7 @@ behaviours:
         - android.permission.RECORD_AUDIO
       apis:
         - class: Landroid/media/MediaRecorder;
-          methods: [<INIT>, setAudioSource, setOutputFormat, setAudioEncoder, setOutputFile, prepare, start]
+          methods: [<init>, setAudioSource, setOutputFormat, setAudioEncoder, setOutputFile, prepare, start]
         - class: Landroid/media/AudioRecord;
           methods: [<INIT>, startRecording, read, getRecordingState]
         - class: Landroid/media/MicrophoneInfo;
@@ -670,12 +668,6 @@ behaviours:
         - "Phone.CONTENT_URI"
         - "CommonDataKinds"
       apis:
-        - class: Landroid/provider/ContactsContract$Contacts;
-          methods: [CONTENT_URI]
-        - class: Landroid/provider/ContactsContract$CommonDataKinds$Phone;
-          methods: [CONTENT_URI]
-        - class: Landroid/provider/ContactsContract$CommonDataKinds$Email;
-          methods: [CONTENT_URI]
         - class: Landroid/content/ContentResolver;
           methods: [query]
         - class: Landroid/database/Cursor;
