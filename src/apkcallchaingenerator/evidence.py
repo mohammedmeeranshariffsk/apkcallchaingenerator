@@ -13,6 +13,7 @@ from typing import Iterable
 from apkcallchaingenerator.behaviour_analysis import ApiIndicatorMatch
 from apkcallchaingenerator.candidate_ranking import CandidatePathGroup
 from apkcallchaingenerator.smali.parser import MethodDefinition, MethodReference
+from apkcallchaingenerator.static_indicators import StaticIndicatorMatch
 
 
 class EvidenceExtractionError(ValueError):
@@ -60,7 +61,8 @@ class CandidateEvidence:
     route_calls: tuple[RouteCallEvidence, ...]
     total_characters: int
     truncated: bool
-    evidence_scope: str = "static_smali_source"
+    static_indicators: tuple[StaticIndicatorMatch, ...] = ()
+    evidence_scope: str = "static_smali_source_and_package_indicators"
 
 
 def _method_key(method: MethodReference) -> tuple[str, str, str]:
@@ -152,6 +154,7 @@ def build_candidate_evidence(
     behaviour_key: str,
     max_method_chars: int = 12_000,
     max_total_chars: int = 40_000,
+    static_indicators: Iterable[StaticIndicatorMatch] = (),
 ) -> CandidateEvidence:
     """Extract bounded source code and callsite metadata for one ranked route.
 
@@ -253,6 +256,7 @@ def build_candidate_evidence(
         route_calls=route_calls,
         total_characters=sum(len(item.code) for item in method_evidence),
         truncated=any_truncated,
+        static_indicators=tuple(static_indicators),
     )
 
 
