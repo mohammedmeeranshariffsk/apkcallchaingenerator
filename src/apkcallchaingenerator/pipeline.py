@@ -125,6 +125,29 @@ def run_analysis(
             discovery_span.set_attribute("discovery.path_limit", path_limit)
             discovery_span.set_attribute("discovery.path_limit_reached", len(analysis.candidate_paths) >= path_limit)
             discovery_span.set_attribute("discovery.ranked_group_count", len(ranked_groups))
+            discovery_span.set_attribute(
+                "discovery.ranked_candidates",
+                [
+                    f"rank={item.rank};score={item.score};path_variants={len(item.paths)};methods="
+                    + " -> ".join(
+                        f"{method.class_descriptor}->{method.name}{method.descriptor}"
+                        for method in item.methods
+                    )
+                    for item in ranked_groups
+                ],
+            )
+            discovery_span.set_attribute(
+                "discovery.candidate_paths",
+                [
+                    f"source={path.source.invocation.target.class_descriptor}->{path.source.invocation.target.name}{path.source.invocation.target.descriptor};"
+                    + " -> ".join(
+                        f"{method.class_descriptor}->{method.name}{method.descriptor}"
+                        for method in path.methods
+                    )
+                    + f";sink={path.sink.invocation.target.class_descriptor}->{path.sink.invocation.target.name}{path.sink.invocation.target.descriptor}"
+                    for path in analysis.candidate_paths
+                ],
+            )
             discovery_span.set_attribute("discovery.selected_candidate_count", len(groups))
             discovery_span.set_attribute("discovery.candidate_limit_applied", len(ranked_groups) > max_candidates)
             _mark_span_ok(discovery_span)
