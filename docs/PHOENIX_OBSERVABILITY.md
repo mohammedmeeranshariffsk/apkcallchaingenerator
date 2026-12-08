@@ -52,3 +52,25 @@ Successful pipeline spans are marked `OK`; exceptions escaping a span are record
 - A candidate assessment is an LLM review of supplied static evidence, not proof of runtime execution or data flow.
 
 The trace deliberately records evidence structure and source locations rather than duplicating all Smali source into custom span attributes. Use the explicit content-capture option only when source-level prompt inspection is necessary.
+
+
+## Package-level static indicators
+
+The pipeline now creates an `apk_analysis.scan_static_indicators` span after
+Apktool decoding. It records match counts and file/line summaries for catalogue
+permission and string indicators.
+
+- Permission indicators are matched against decoded manifest permission
+  declarations, including uses-permission entries and component-level required
+  permissions.
+- String indicators are searched literally in decoded Smali and text resources
+  such as XML. Repeated matches are bounded to ten locations per role/value.
+- Candidate evidence includes these matches as separate `S1`, `S2`, ... evidence
+  references. They are explicitly labelled package-level context, not callsites.
+- The LLM prompt must not treat a permission or string as proof of data flow or
+  connect it to a candidate route without supporting Smali evidence.
+
+These indicators are attached to candidates that already have a source-to-sink
+call route. They do not independently create a call-chain candidate. Manifest
+strings are decoded text observations; this stage does not inspect icon image
+pixels or prove visual masquerading.
