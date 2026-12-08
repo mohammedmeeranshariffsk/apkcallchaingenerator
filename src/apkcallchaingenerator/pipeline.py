@@ -105,6 +105,15 @@ def run_analysis(
             discovery_span.set_attribute("discovery.transformation_match_count", len(analysis.transformations))
             discovery_span.set_attribute("discovery.sink_match_count", len(analysis.sinks))
             discovery_span.set_attribute("discovery.supporting_match_count", len(analysis.supporting_indicators))
+            def describe_match(item):
+                target = item.invocation.target
+                caller = item.caller
+                return (
+                    f"role={item.role};caller={caller.class_descriptor}->{caller.name}{caller.descriptor};"
+                    f"api={target.class_descriptor}->{target.name}{target.descriptor};"
+                    f"location={item.invocation.smali_file}:{item.invocation.line_number}"
+                )
+
             discovery_span.set_attribute(
                 "discovery.source_apis",
                 [f"{item.invocation.target.class_descriptor}->{item.invocation.target.name}{item.invocation.target.descriptor}" for item in analysis.sources],
@@ -121,10 +130,27 @@ def run_analysis(
                 "discovery.supporting_apis",
                 [f"{item.invocation.target.class_descriptor}->{item.invocation.target.name}{item.invocation.target.descriptor}" for item in analysis.supporting_indicators],
             )
+            discovery_span.set_attribute("discovery.source_callsite_count", len(analysis.sources))
+            discovery_span.set_attribute("discovery.sink_callsite_count", len(analysis.sinks))
+            discovery_span.set_attribute("discovery.transformation_callsite_count", len(analysis.transformations))
+            discovery_span.set_attribute("discovery.supporting_callsite_count", len(analysis.supporting_indicators))
+            discovery_span.set_attribute("discovery.source_callsites", [describe_match(item) for item in analysis.sources])
+            discovery_span.set_attribute("discovery.sink_callsites", [describe_match(item) for item in analysis.sinks])
+            discovery_span.set_attribute("discovery.transformation_callsites", [describe_match(item) for item in analysis.transformations])
+            discovery_span.set_attribute("discovery.supporting_callsites", [describe_match(item) for item in analysis.supporting_indicators])
             discovery_span.set_attribute("discovery.candidate_path_count", len(analysis.candidate_paths))
             discovery_span.set_attribute("discovery.path_limit", path_limit)
             discovery_span.set_attribute("discovery.path_limit_reached", len(analysis.candidate_paths) >= path_limit)
+            discovery_span.set_attribute("discovery.path_limit_utilization", len(analysis.candidate_paths) / path_limit)
             discovery_span.set_attribute("discovery.ranked_group_count", len(ranked_groups))
+            discovery_span.set_attribute(
+                "discovery.grouped_path_variant_count",
+                sum(len(item.paths) for item in ranked_groups),
+            )
+            discovery_span.set_attribute(
+                "discovery.largest_group_path_variant_count",
+                max((len(item.paths) for item in ranked_groups), default=0),
+            )
             discovery_span.set_attribute(
                 "discovery.ranked_candidates",
                 [
@@ -139,12 +165,14 @@ def run_analysis(
             discovery_span.set_attribute(
                 "discovery.candidate_paths",
                 [
-                    f"source={path.source.invocation.target.class_descriptor}->{path.source.invocation.target.name}{path.source.invocation.target.descriptor};"
+                    f"source={path.source.invocation.target.class_descriptor}->{path.source.invocation.target.name}{path.source.invocation.target.descriptor}"
+                    f"@{path.source.invocation.smali_file}:{path.source.invocation.line_number};"
                     + " -> ".join(
                         f"{method.class_descriptor}->{method.name}{method.descriptor}"
                         for method in path.methods
                     )
                     + f";sink={path.sink.invocation.target.class_descriptor}->{path.sink.invocation.target.name}{path.sink.invocation.target.descriptor}"
+                    f"@{path.sink.invocation.smali_file}:{path.sink.invocation.line_number}"
                     for path in analysis.candidate_paths
                 ],
             )
