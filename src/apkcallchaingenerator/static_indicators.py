@@ -5,11 +5,9 @@ establish execution, data flow, or malicious intent.
 """
 from __future__ import annotations
 
-import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterable
 
 from apkcallchaingenerator.catalogue import Behaviour
 
@@ -62,12 +60,13 @@ def _manifest_permissions(root: Path) -> list[tuple[str, int]]:
     results: list[tuple[str, int]] = []
     for element in document.iter():
         tag = element.tag.rsplit("}", 1)[-1]
-        permission = element.attrib.get(f"{_ANDROID_NS}name")
+        if tag in _PERMISSION_TAGS:
+            permission = element.attrib.get(f"{_ANDROID_NS}name")
+        else:
+            # A component's android:permission is a required permission, not
+            # the component's android:name (which is a class or component ID).
+            permission = element.attrib.get(f"{_ANDROID_NS}permission")
         if not permission:
-            continue
-        # uses-permission declarations and component-level required permissions
-        # are both relevant, but are kept as manifest observations only.
-        if tag not in _PERMISSION_TAGS and "permission" not in element.attrib:
             continue
         if permission in found:
             continue
