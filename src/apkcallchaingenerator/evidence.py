@@ -257,6 +257,11 @@ def build_candidate_evidence(
         total_characters=sum(len(item.code) for item in method_evidence),
         truncated=any_truncated,
         static_indicators=tuple(static_indicators),
+        evidence_scope=(
+            "static_smali_source_and_package_indicators"
+            if tuple(static_indicators)
+            else "static_smali_source"
+        ),
     )
 
 
