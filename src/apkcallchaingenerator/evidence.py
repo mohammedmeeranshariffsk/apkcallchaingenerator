@@ -247,6 +247,7 @@ def build_candidate_evidence(
         ),
     ))
 
+    static_matches = tuple(static_indicators)
     return CandidateEvidence(
         behaviour_key=behaviour_key,
         rank=candidate.rank,
@@ -256,10 +257,10 @@ def build_candidate_evidence(
         route_calls=route_calls,
         total_characters=sum(len(item.code) for item in method_evidence),
         truncated=any_truncated,
-        static_indicators=tuple(static_indicators),
+        static_indicators=static_matches,
         evidence_scope=(
             "static_smali_source_and_package_indicators"
-            if tuple(static_indicators)
+            if static_matches
             else "static_smali_source"
         ),
     )
