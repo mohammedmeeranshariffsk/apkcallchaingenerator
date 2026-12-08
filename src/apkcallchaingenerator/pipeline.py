@@ -105,31 +105,35 @@ def run_analysis(
             discovery_span.set_attribute("discovery.transformation_match_count", len(analysis.transformations))
             discovery_span.set_attribute("discovery.sink_match_count", len(analysis.sinks))
             discovery_span.set_attribute("discovery.supporting_match_count", len(analysis.supporting_indicators))
+            def describe_api(item):
+                target = item.invocation.target
+                return f"{target.class_descriptor}->{target.name}{target.descriptor}"
+
+            def unique_apis(matches):
+                # Keep first-seen order while reporting each API descriptor once.
+                return list(dict.fromkeys(describe_api(item) for item in matches))
+
             def describe_match(item):
                 target = item.invocation.target
                 caller = item.caller
                 return (
                     f"role={item.role};caller={caller.class_descriptor}->{caller.name}{caller.descriptor};"
-                    f"api={target.class_descriptor}->{target.name}{target.descriptor};"
+                    f"api={describe_api(item)};"
                     f"location={item.invocation.smali_file}:{item.invocation.line_number}"
                 )
 
-            discovery_span.set_attribute(
-                "discovery.source_apis",
-                [f"{item.invocation.target.class_descriptor}->{item.invocation.target.name}{item.invocation.target.descriptor}" for item in analysis.sources],
-            )
-            discovery_span.set_attribute(
-                "discovery.sink_apis",
-                [f"{item.invocation.target.class_descriptor}->{item.invocation.target.name}{item.invocation.target.descriptor}" for item in analysis.sinks],
-            )
-            discovery_span.set_attribute(
-                "discovery.transformation_apis",
-                [f"{item.invocation.target.class_descriptor}->{item.invocation.target.name}{item.invocation.target.descriptor}" for item in analysis.transformations],
-            )
-            discovery_span.set_attribute(
-                "discovery.supporting_apis",
-                [f"{item.invocation.target.class_descriptor}->{item.invocation.target.name}{item.invocation.target.descriptor}" for item in analysis.supporting_indicators],
-            )
+            source_apis = unique_apis(analysis.sources)
+            sink_apis = unique_apis(analysis.sinks)
+            transformation_apis = unique_apis(analysis.transformations)
+            supporting_apis = unique_apis(analysis.supporting_indicators)
+            discovery_span.set_attribute("discovery.source_apis", source_apis)
+            discovery_span.set_attribute("discovery.sink_apis", sink_apis)
+            discovery_span.set_attribute("discovery.transformation_apis", transformation_apis)
+            discovery_span.set_attribute("discovery.supporting_apis", supporting_apis)
+            discovery_span.set_attribute("discovery.source_api_count", len(source_apis))
+            discovery_span.set_attribute("discovery.sink_api_count", len(sink_apis))
+            discovery_span.set_attribute("discovery.transformation_api_count", len(transformation_apis))
+            discovery_span.set_attribute("discovery.supporting_api_count", len(supporting_apis))
             discovery_span.set_attribute("discovery.source_callsite_count", len(analysis.sources))
             discovery_span.set_attribute("discovery.sink_callsite_count", len(analysis.sinks))
             discovery_span.set_attribute("discovery.transformation_callsite_count", len(analysis.transformations))
