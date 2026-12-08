@@ -110,6 +110,7 @@ def scan_static_indicators(
             )
             matches[(role, match.kind, value, match.file, line_number)] = match
 
+    string_match_counts: dict[tuple[str, str], int] = {}
     if string_lookup:
         for path in sorted(root.rglob("*")):
             if not path.is_file() or path.suffix.lower() not in _TEXT_SUFFIXES:
@@ -126,6 +127,10 @@ def scan_static_indicators(
                     if value not in line:
                         continue
                     for role, _ in roles:
+                        count_key = (role, value)
+                        if string_match_counts.get(count_key, 0) >= 10:
+                            continue
+                        string_match_counts[count_key] = string_match_counts.get(count_key, 0) + 1
                         match = StaticIndicatorMatch(
                             role=role,
                             kind="string",
