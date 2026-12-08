@@ -224,7 +224,8 @@ def run_analysis(
                     preparation_span.set_attribute("candidate.method_count", len(candidate.methods))
                     preparation_span.set_attribute("candidate.path_variant_count", len(candidate.paths))
                     evidence = build_candidate_evidence(
-                        smali_root, methods, candidate, behaviour_key=behaviour_key
+                        smali_root, methods, candidate, behaviour_key=behaviour_key,
+                        static_indicators=static_indicators,
                     )
                     prompt, _ = _evidence_prompt(evidence)
                     preparation_span.set_attribute("evidence.method_count", len(evidence.methods))
