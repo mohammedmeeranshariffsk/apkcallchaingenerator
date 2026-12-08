@@ -320,8 +320,6 @@ behaviours:
       strings:
         - "android.intent.action.VIEW"
       apis:
-        - class: Landroid/content/Intent;
-          methods: [setAction, setData, setDataAndType]
         - class: Landroid/content/Context;
           methods: [startActivity]
         - class: Landroid/app/Activity;
@@ -369,8 +367,6 @@ behaviours:
       apis:
         - class: Landroid/content/pm/PackageManager;
           methods: [setComponentEnabledSetting]
-        - class: Landroid/content/pm/PackageInstaller;
-          methods: [install]
     supporting_indicators:
       strings:
         - "android.intent.category.LAUNCHER"
@@ -449,7 +445,7 @@ behaviours:
           methods: [newInstance, acquireLatestImage, acquireNextImage]
         - class: Landroid/media/Image;
           methods: [getPlanes, getWidth, getHeight]
-        - class: Landroid/hardware/display/DisplayManager;
+        - class: Landroid/media/projection/MediaProjection;
           methods: [createVirtualDisplay]
         - class: Landroid/view/Surface;
           methods: [lockCanvas, unlockCanvasAndPost]
@@ -573,7 +569,7 @@ behaviours:
         - class: Ljava/lang/Runtime;
           methods: [getRuntime]
         - class: Ljava/lang/ProcessBuilder;
-          methods: [command, start]
+          methods: [command]
         - class: Ljava/lang/reflect/Method;
           methods: [invoke]
         - class: Ljava/lang/Class;
@@ -582,6 +578,8 @@ behaviours:
       apis:
         - class: Ljava/lang/Runtime;
           methods: [exec, exit]
+        - class: Ljava/lang/ProcessBuilder;
+          methods: [start]
         - class: Ljava/lang/System;
           methods: [exit]
         - class: Landroid/os/Process;
@@ -589,7 +587,7 @@ behaviours:
         - class: Landroid/app/Activity;
           methods: [finish, finishAffinity]
         - class: Landroid/content/Context;
-          methods: [stopService, stopSelf]
+          methods: [stopService]
         - class: Landroid/app/Service;
           methods: [stopSelf, stopForeground]
         - class: Landroid/content/pm/PackageManager;
@@ -621,8 +619,6 @@ behaviours:
           methods: [<init>, setAudioSource, setOutputFormat, setAudioEncoder, setOutputFile, prepare, start]
         - class: Landroid/media/AudioRecord;
           methods: [<init>, startRecording, read, getRecordingState]
-        - class: Landroid/media/MicrophoneInfo;
-          methods: [getAddress, getDescription]
     transformations:
       apis:
         - class: Ljava/io/ByteArrayOutputStream;
