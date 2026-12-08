@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 import hashlib
+from pathlib import Path
 from typing import Any
 
 from apkcallchaingenerator.behaviour_analysis import analyze_behaviour
@@ -30,6 +30,15 @@ def _tracer():
         return trace.get_tracer("apkcallchaingenerator.pipeline")
     except ImportError:
         return None
+
+
+def _mark_span_ok(span) -> None:
+    """Mark a completed pipeline stage as successful in Phoenix."""
+    try:
+        from opentelemetry.trace import Status, StatusCode
+    except ImportError:
+        return
+    span.set_status(Status(StatusCode.OK))
 
 
 def run_analysis(
@@ -71,12 +80,14 @@ def run_analysis(
             tool_paths = load_tool_paths()
             smali_root = decompile_apk(apk, tool_paths, apktool_output)
             decompile_span.set_attribute("decompilation.output_directory", str(smali_root))
+            _mark_span_ok(decompile_span)
         with span("apk_analysis.extract_smali") as extract_span:
             methods = extract_smali_tree(smali_root)
             graph = build_call_graph(methods)
             extract_span.set_attribute("smali.method_count", len(methods))
             extract_span.set_attribute("call_graph.method_count", len(graph.defined_methods))
             extract_span.set_attribute("call_graph.edge_count", len(graph.edges))
+            _mark_span_ok(extract_span)
         catalogue = load_catalogue()
         if behaviour_key not in catalogue.behaviours:
             raise ValueError(
@@ -100,6 +111,7 @@ def run_analysis(
             discovery_span.set_attribute("discovery.ranked_group_count", len(ranked_groups))
             discovery_span.set_attribute("discovery.selected_candidate_count", len(groups))
             discovery_span.set_attribute("discovery.candidate_limit_applied", len(ranked_groups) > max_candidates)
+            _mark_span_ok(discovery_span)
 
         run_span.set_attribute("analysis.selected_candidate_count", len(groups))
         if evaluator is None and groups:
@@ -135,6 +147,7 @@ def run_analysis(
                     sum(1 for item in evidence.methods if item.truncated),
                 )
                 preparation_span.set_attribute("prompt.character_count", len(prompt))
+                _mark_span_ok(preparation_span)
             with span("apk_analysis.candidate.measure_tokens") as token_span:
                 measurement = measure_prompt_tokens(
                     prompt, budget=token_budget,
@@ -146,6 +159,7 @@ def run_analysis(
                 token_span.set_attribute("tokens.budget", measurement.budget)
                 token_span.set_attribute("tokens.within_budget", measurement.within_budget)
                 token_span.set_attribute("tokens.measurement_method", measurement.method)
+                _mark_span_ok(token_span)
             call_chain = [
                 f"{method.class_descriptor}->{method.name}{method.descriptor}"
                 for method in candidate.methods
@@ -189,6 +203,7 @@ def run_analysis(
                         evaluation_span.set_attribute("candidate.evidence_reference_count", len(result.evidence_references))
                         evaluation_span.set_attribute("candidate.missing_evidence_count", len(result.missing_evidence))
                         evaluation_span.set_attribute("candidate.limitation_count", len(result.limitations))
+                        _mark_span_ok(evaluation_span)
                     evaluated_count += 1
                     results.append({
                         "call_chain": call_chain,
@@ -221,6 +236,7 @@ def run_analysis(
         run_span.set_attribute("analysis.report_inconclusive_count", sum(1 for item in results if item["assessment"] == "inconclusive"))
         run_span.set_attribute("analysis.report_not_supported_count", sum(1 for item in results if item["assessment"] == "not_supported"))
         run_span.set_attribute("analysis.report_not_evaluated_count", sum(1 for item in results if item["assessment"] == "not_evaluated"))
+        _mark_span_ok(run_span)
         destination = Path(output_path) if output_path else Path("build") / "reports" / f"{apk.stem}.analysis.json"
         return report, write_analysis_report(report, destination)
 
