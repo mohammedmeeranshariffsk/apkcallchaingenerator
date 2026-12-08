@@ -620,7 +620,7 @@ behaviours:
         - class: Landroid/media/MediaRecorder;
           methods: [<init>, setAudioSource, setOutputFormat, setAudioEncoder, setOutputFile, prepare, start]
         - class: Landroid/media/AudioRecord;
-          methods: [<INIT>, startRecording, read, getRecordingState]
+          methods: [<init>, startRecording, read, getRecordingState]
         - class: Landroid/media/MicrophoneInfo;
           methods: [getAddress, getDescription]
     transformations:
