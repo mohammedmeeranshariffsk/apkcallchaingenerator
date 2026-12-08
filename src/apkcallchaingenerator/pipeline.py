@@ -161,119 +161,132 @@ def run_analysis(
         budget_skipped_count = 0
         evaluation_failed_count = 0
         for candidate in groups:
-            candidate_key = "|".join(
-                f"{method.class_descriptor}->{method.name}{method.descriptor}"
-                for method in candidate.methods
-            )
-            candidate_id = hashlib.sha256(candidate_key.encode("utf-8")).hexdigest()[:16]
-            with span("apk_analysis.candidate.prepare_evidence") as preparation_span:
-                preparation_span.set_attribute("candidate.id", candidate_id)
-                preparation_span.set_attribute("candidate.rank", candidate.rank)
-                preparation_span.set_attribute("candidate.heuristic_score", candidate.score)
-                preparation_span.set_attribute("candidate.method_count", len(candidate.methods))
-                preparation_span.set_attribute("candidate.path_variant_count", len(candidate.paths))
-                evidence = build_candidate_evidence(
-                    smali_root, methods, candidate, behaviour_key=behaviour_key
+            with span("apk_analysis.candidate") as candidate_span:
+                candidate_key = "|".join(
+                    f"{method.class_descriptor}->{method.name}{method.descriptor}"
+                    for method in candidate.methods
                 )
-                prompt, _ = _evidence_prompt(evidence)
-                preparation_span.set_attribute("evidence.method_count", len(evidence.methods))
-                preparation_span.set_attribute(
-                    "evidence.methods",
-                    [f"{item.method.class_descriptor}->{item.method.name}{item.method.descriptor}" for item in evidence.methods],
+                candidate_id = hashlib.sha256(candidate_key.encode("utf-8")).hexdigest()[:16]
+                candidate_span.set_attribute("candidate.id", candidate_id)
+                candidate_span.set_attribute("candidate.rank", candidate.rank)
+                candidate_span.set_attribute("candidate.heuristic_score", candidate.score)
+                candidate_span.set_attribute("candidate.method_count", len(candidate.methods))
+                candidate_span.set_attribute("candidate.path_variant_count", len(candidate.paths))
+                with span("apk_analysis.candidate.prepare_evidence") as preparation_span:
+                    preparation_span.set_attribute("candidate.id", candidate_id)
+                    preparation_span.set_attribute("candidate.rank", candidate.rank)
+                    preparation_span.set_attribute("candidate.heuristic_score", candidate.score)
+                    preparation_span.set_attribute("candidate.method_count", len(candidate.methods))
+                    preparation_span.set_attribute("candidate.path_variant_count", len(candidate.paths))
+                    evidence = build_candidate_evidence(
+                        smali_root, methods, candidate, behaviour_key=behaviour_key
+                    )
+                    prompt, _ = _evidence_prompt(evidence)
+                    preparation_span.set_attribute("evidence.method_count", len(evidence.methods))
+                    preparation_span.set_attribute(
+                        "evidence.methods",
+                        [f"{item.method.class_descriptor}->{item.method.name}{item.method.descriptor}" for item in evidence.methods],
+                    )
+                    preparation_span.set_attribute("evidence.api_call_count", len(evidence.api_calls))
+                    preparation_span.set_attribute(
+                        "evidence.api_calls",
+                        [f"{item.role}:{item.caller.class_descriptor}->{item.caller.name}{item.caller.descriptor} => {item.target.class_descriptor}->{item.target.name}{item.target.descriptor} @ {item.smali_file}:{item.line_number}" for item in evidence.api_calls],
+                    )
+                    preparation_span.set_attribute("evidence.route_call_count", len(evidence.route_calls))
+                    preparation_span.set_attribute(
+                        "evidence.route_calls",
+                        [f"{item.caller.class_descriptor}->{item.caller.name}{item.caller.descriptor} => {item.callee.class_descriptor}->{item.callee.name}{item.callee.descriptor} @ {item.smali_file}:{item.line_number}" for item in evidence.route_calls],
+                    )
+                    preparation_span.set_attribute("evidence.character_count", evidence.total_characters)
+                    preparation_span.set_attribute("evidence.truncated", evidence.truncated)
+                    preparation_span.set_attribute(
+                        "evidence.truncated_method_count",
+                        sum(1 for item in evidence.methods if item.truncated),
+                    )
+                    preparation_span.set_attribute("prompt.character_count", len(prompt))
+                    _mark_span_ok(preparation_span)
+                with span("apk_analysis.candidate.measure_tokens") as token_span:
+                    measurement = measure_prompt_tokens(
+                        prompt, budget=token_budget,
+                        client=getattr(evaluator, "_client", None), model=model
+                    )
+                    token_span.set_attribute("candidate.id", candidate_id)
+                    token_span.set_attribute("candidate.rank", candidate.rank)
+                    token_span.set_attribute("tokens.input", measurement.input_tokens)
+                    token_span.set_attribute("tokens.budget", measurement.budget)
+                    token_span.set_attribute("tokens.within_budget", measurement.within_budget)
+                    token_span.set_attribute("tokens.measurement_method", measurement.method)
+                    _mark_span_ok(token_span)
+                call_chain = [
+                    f"{method.class_descriptor}->{method.name}{method.descriptor}"
+                    for method in candidate.methods
+                ]
+                # The route methods end at the APK method that invokes the sink.
+                # Include the matched external sink API call(s) as the final hop(s)
+                # so the reviewer can see the actual operation, not just its wrapper.
+                sink_calls = dict.fromkeys(
+                    (
+                        f"{path.sink.invocation.target.class_descriptor}->"
+                        f"{path.sink.invocation.target.name}"
+                        f"{path.sink.invocation.target.descriptor}"
+                    )
+                    for path in candidate.paths
                 )
-                preparation_span.set_attribute("evidence.api_call_count", len(evidence.api_calls))
-                preparation_span.set_attribute(
-                    "evidence.api_calls",
-                    [f"{item.role}:{item.caller.class_descriptor}->{item.caller.name}{item.caller.descriptor} => {item.target.class_descriptor}->{item.target.name}{item.target.descriptor} @ {item.smali_file}:{item.line_number}" for item in evidence.api_calls],
-                )
-                preparation_span.set_attribute("evidence.route_call_count", len(evidence.route_calls))
-                preparation_span.set_attribute(
-                    "evidence.route_calls",
-                    [f"{item.caller.class_descriptor}->{item.caller.name}{item.caller.descriptor} => {item.callee.class_descriptor}->{item.callee.name}{item.callee.descriptor} @ {item.smali_file}:{item.line_number}" for item in evidence.route_calls],
-                )
-                preparation_span.set_attribute("evidence.character_count", evidence.total_characters)
-                preparation_span.set_attribute("evidence.truncated", evidence.truncated)
-                preparation_span.set_attribute(
-                    "evidence.truncated_method_count",
-                    sum(1 for item in evidence.methods if item.truncated),
-                )
-                preparation_span.set_attribute("prompt.character_count", len(prompt))
-                _mark_span_ok(preparation_span)
-            with span("apk_analysis.candidate.measure_tokens") as token_span:
-                measurement = measure_prompt_tokens(
-                    prompt, budget=token_budget,
-                    client=getattr(evaluator, "_client", None), model=model
-                )
-                token_span.set_attribute("candidate.id", candidate_id)
-                token_span.set_attribute("candidate.rank", candidate.rank)
-                token_span.set_attribute("tokens.input", measurement.input_tokens)
-                token_span.set_attribute("tokens.budget", measurement.budget)
-                token_span.set_attribute("tokens.within_budget", measurement.within_budget)
-                token_span.set_attribute("tokens.measurement_method", measurement.method)
-                _mark_span_ok(token_span)
-            call_chain = [
-                f"{method.class_descriptor}->{method.name}{method.descriptor}"
-                for method in candidate.methods
-            ]
-            # The route methods end at the APK method that invokes the sink.
-            # Include the matched external sink API call(s) as the final hop(s)
-            # so the reviewer can see the actual operation, not just its wrapper.
-            sink_calls = dict.fromkeys(
-                (
-                    f"{path.sink.invocation.target.class_descriptor}->"
-                    f"{path.sink.invocation.target.name}"
-                    f"{path.sink.invocation.target.descriptor}"
-                )
-                for path in candidate.paths
-            )
-            call_chain.extend(sink_calls)
-            if not measurement.within_budget:
-                budget_skipped_count += 1
-                run_span.set_attribute("analysis.budget_skipped_count", budget_skipped_count)
-                results.append({
-                    "call_chain": call_chain,
-                    "summary": "Not evaluated because the candidate exceeded the configured token budget.",
-                    "assessment": "not_evaluated",
-                })
-                continue
-
-            last_error = None
-            for attempt in range(max_retries + 1):
-                try:
-                    with span(f"apk_analysis.llm.evaluate_candidate.attempt_{attempt + 1}") as evaluation_span:
-                        evaluation_span.set_attribute("candidate.id", candidate_id)
-                        evaluation_span.set_attribute("candidate.rank", candidate.rank)
-                        evaluation_span.set_attribute("candidate.heuristic_score", candidate.score)
-                        evaluation_span.set_attribute("candidate.input_tokens", measurement.input_tokens)
-                        evaluation_span.set_attribute("candidate.retry_index", attempt)
-                        evaluation_span.set_attribute("candidate.retry_limit", max_retries)
-                        result = evaluator.evaluate(evidence)
-                        evaluation_span.set_attribute("candidate.assessment", result.assessment)
-                        evaluation_span.set_attribute("candidate.confidence", result.confidence)
-                        evaluation_span.set_attribute("candidate.model", result.model)
-                        evaluation_span.set_attribute("candidate.evidence_reference_count", len(result.evidence_references))
-                        evaluation_span.set_attribute("candidate.missing_evidence_count", len(result.missing_evidence))
-                        evaluation_span.set_attribute("candidate.limitation_count", len(result.limitations))
-                        _mark_span_ok(evaluation_span)
-                    evaluated_count += 1
+                call_chain.extend(sink_calls)
+                if not measurement.within_budget:
+                    budget_skipped_count += 1
+                    run_span.set_attribute("analysis.budget_skipped_count", budget_skipped_count)
                     results.append({
                         "call_chain": call_chain,
-                        "summary": result.summary,
-                        "assessment": result.assessment,
+                        "summary": "Not evaluated because the candidate exceeded the configured token budget.",
+                        "assessment": "not_evaluated",
                     })
-                    last_error = None
-                    break
-                except CandidateEvaluationError as exc:
-                    last_error = str(exc)
-                    if attempt >= max_retries:
-                        evaluation_failed_count += 1
-                        run_span.set_attribute("analysis.evaluation_failed_count", evaluation_failed_count)
+                    candidate_span.set_attribute("candidate.outcome", "budget_skipped")
+                    _mark_span_ok(candidate_span)
+                    continue
+
+                last_error = None
+                for attempt in range(max_retries + 1):
+                    try:
+                        with span(f"apk_analysis.llm.evaluate_candidate.attempt_{attempt + 1}") as evaluation_span:
+                            evaluation_span.set_attribute("candidate.id", candidate_id)
+                            evaluation_span.set_attribute("candidate.rank", candidate.rank)
+                            evaluation_span.set_attribute("candidate.heuristic_score", candidate.score)
+                            evaluation_span.set_attribute("candidate.input_tokens", measurement.input_tokens)
+                            evaluation_span.set_attribute("candidate.retry_index", attempt)
+                            evaluation_span.set_attribute("candidate.retry_limit", max_retries)
+                            result = evaluator.evaluate(evidence)
+                            evaluation_span.set_attribute("candidate.assessment", result.assessment)
+                            evaluation_span.set_attribute("candidate.confidence", result.confidence)
+                            evaluation_span.set_attribute("candidate.model", result.model)
+                            evaluation_span.set_attribute("candidate.evidence_reference_count", len(result.evidence_references))
+                            evaluation_span.set_attribute("candidate.missing_evidence_count", len(result.missing_evidence))
+                            evaluation_span.set_attribute("candidate.limitation_count", len(result.limitations))
+                            _mark_span_ok(evaluation_span)
+                        evaluated_count += 1
                         results.append({
                             "call_chain": call_chain,
-                            "summary": "Not evaluated because the LLM evaluation failed.",
-                            "assessment": "not_evaluated",
+                            "summary": result.summary,
+                            "assessment": result.assessment,
                         })
+                        last_error = None
+                        break
+                    except CandidateEvaluationError as exc:
+                        last_error = str(exc)
+                        if attempt >= max_retries:
+                            evaluation_failed_count += 1
+                            run_span.set_attribute("analysis.evaluation_failed_count", evaluation_failed_count)
+                            results.append({
+                                "call_chain": call_chain,
+                                "summary": "Not evaluated because the LLM evaluation failed.",
+                                "assessment": "not_evaluated",
+                            })
 
+                candidate_span.set_attribute(
+                    "candidate.outcome",
+                    "evaluation_failed" if last_error is not None else "evaluated",
+                )
+                _mark_span_ok(candidate_span)
 
         report = build_analysis_report(
             behaviour_title=behaviour.title,
