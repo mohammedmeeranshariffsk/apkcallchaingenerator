@@ -2,28 +2,35 @@ version: 1
 
 # Catalogue entries are discovery indicators, not findings or proof of execution.
 # Candidate call chains are evaluated separately using their Smali evidence.
+# Similar capabilities are consolidated under one behaviour key to avoid duplicates.
 
 behaviours:
   sms_exfiltration:
-    title: SMS data collection and possible exfiltration
+    title: SMS access, interception, manipulation and possible exfiltration
     description: >
-      Identifies code that may read SMS content and communicate through a
-      network or other output mechanism. API matches and call-chain reachability
-      alone do not prove that SMS content reaches an output sink.
+      Identifies code that may read or intercept SMS messages, send messages,
+      or modify/delete stored messages. Review message-provider access,
+      broadcast receivers, SMS APIs, triggers, message construction and
+      destinations. Network reachability alone does not prove that SMS content
+      reaches an external sink.
     sources:
       permissions:
         - android.permission.READ_SMS
+        - android.permission.RECEIVE_SMS
       strings:
         - "content://sms"
         - "content://sms/inbox"
         - "content://sms/sent"
         - "content://sms/draft"
         - "content://sms/outbox"
+        - "android.provider.Telephony.SMS_RECEIVED"
       apis:
         - class: Landroid/content/ContentResolver;
           methods: [query]
         - class: Landroid/provider/Telephony$Sms;
           methods: [getDefaultSmsPackage]
+        - class: Landroid/telephony/SmsMessage;
+          methods: [createFromPdu, getMessageBody, getOriginatingAddress, getDisplayMessageBody]
         - class: Landroid/database/Cursor;
           methods: [moveToNext, getString, getColumnIndex, getColumnIndexOrThrow]
     transformations:
@@ -32,8 +39,17 @@ behaviours:
           methods: [encode, encodeToString]
         - class: Ljavax/crypto/Cipher;
           methods: [doFinal]
+        - class: Ljava/lang/String;
+          methods: [concat, valueOf]
     sinks:
+      permissions:
+        - android.permission.SEND_SMS
+        - android.permission.WRITE_SMS
       apis:
+        - class: Landroid/telephony/SmsManager;
+          methods: [sendTextMessage, sendMultipartTextMessage, sendDataMessage]
+        - class: Landroid/content/ContentResolver;
+          methods: [insert, update, delete]
         - class: Ljava/net/URLConnection;
           methods: [getOutputStream]
         - class: Ljava/net/HttpURLConnection;
@@ -48,9 +64,16 @@ behaviours:
           methods: [create]
     supporting_indicators:
       strings:
+        - "SMS_RECEIVED"
+        - "pdus"
+        - "content://sms"
         - "http://"
         - "https://"
       apis:
+        - class: Landroid/content/BroadcastReceiver;
+          methods: [onReceive]
+        - class: Landroid/content/Intent;
+          methods: [getAction, getExtras]
         - class: Ljava/net/URL;
           methods: [openConnection]
         - class: Ljava/net/URLConnection;
@@ -119,3 +142,571 @@ behaviours:
           methods: [getEnabledAccessibilityServiceList, getInstalledAccessibilityServiceList, isEnabled]
         - class: Landroid/content/Intent;
           methods: [setComponent, setClassName]
+
+  device_information_collection:
+    title: Device and application information collection
+    description: >
+      Identifies collection of device and environment attributes such as
+      phone numbers, device and subscriber identifiers, SIM and network
+      details, battery state, installed applications and usage information.
+      Review the specific fields read, collection triggers, aggregation and
+      any destinations; a permission or API match alone is not proof of
+      collection or transmission.
+    sources:
+      permissions:
+        - android.permission.READ_PHONE_STATE
+        - android.permission.READ_PHONE_NUMBERS
+        - android.permission.QUERY_ALL_PACKAGES
+        - android.permission.PACKAGE_USAGE_STATS
+      apis:
+        - class: Landroid/telephony/TelephonyManager;
+          methods: [getLine1Number, getDeviceId, getImei, getMeid, getSubscriberId, getSimSerialNumber, getNetworkOperatorName, getNetworkOperator, getPhoneType, getSimOperator, getPhoneCount]
+        - class: Landroid/provider/Settings$Secure;
+          methods: [getString]
+        - class: Landroid/os/BatteryManager;
+          methods: [getIntProperty]
+        - class: Landroid/content/pm/PackageManager;
+          methods: [getInstalledPackages, getInstalledApplications, getPackageInfo, getApplicationInfo]
+        - class: Landroid/app/usage/UsageStatsManager;
+          methods: [queryUsageStats, queryAndAggregateUsageStats]
+        - class: Landroid/content/Context;
+          methods: [getSystemService]
+    transformations:
+      apis:
+        - class: Landroid/os/Build;
+          methods: []
+        - class: Landroid/util/Base64;
+          methods: [encode, encodeToString]
+        - class: Ljavax/crypto/Cipher;
+          methods: [doFinal]
+    sinks:
+      apis:
+        - class: Ljava/net/URLConnection;
+          methods: [getOutputStream]
+        - class: Ljava/net/HttpURLConnection;
+          methods: [getOutputStream, connect]
+        - class: Ljava/io/OutputStream;
+          methods: [write]
+        - class: Ljava/net/Socket;
+          methods: [getOutputStream]
+        - class: Lokhttp3/Call;
+          methods: [execute, enqueue]
+        - class: Lokhttp3/RequestBody;
+          methods: [create]
+    supporting_indicators:
+      strings:
+        - "ANDROID_ID"
+        - "BATTERY_PROPERTY_CAPACITY"
+        - "phone"
+        - "phone1"
+        - "batterystats"
+        - "http://"
+        - "https://"
+
+  ussd_financial_operations:
+    title: USSD invocation and possible financial operations
+    description: >
+      Identifies USSD requests that may be used to initiate account or
+      financial operations. Review the USSD invocation API or dial intent,
+      command construction, attacker-controlled inputs, recipient and
+      transaction-related parameters. A USSD invocation does not by itself
+      establish that a transaction completed.
+    sources:
+      permissions:
+        - android.permission.CALL_PHONE
+      strings:
+        - "tel:*"
+        - "USSD"
+        - "*"
+      apis:
+        - class: Landroid/telephony/TelephonyManager;
+          methods: [sendUssdRequest]
+        - class: Landroid/net/Uri;
+          methods: [parse, encode]
+    transformations:
+      apis:
+        - class: Ljava/lang/String;
+          methods: [concat, format, valueOf]
+        - class: Ljava/lang/StringBuilder;
+          methods: [append, toString]
+        - class: Landroid/net/Uri$Builder;
+          methods: [appendPath, appendQueryParameter, build]
+    sinks:
+      apis:
+        - class: Landroid/content/Context;
+          methods: [startActivity]
+        - class: Landroid/app/Activity;
+          methods: [startActivity]
+        - class: Landroid/telephony/TelephonyManager;
+          methods: [sendUssdRequest]
+    supporting_indicators:
+      strings:
+        - "ACTION_CALL"
+        - "ACTION_DIAL"
+        - "tel:"
+        - "balance"
+        - "transfer"
+        - "recharge"
+
+  call_forwarding_configuration:
+    title: Call forwarding configuration
+    description: >
+      Identifies attempts to configure call forwarding, potentially to a
+      remotely supplied destination number. Review telephony or dial-intent
+      mechanisms, MMI/USSD command construction, command handlers and the
+      origin of the forwarding number. Static indicators do not prove that
+      forwarding was successfully enabled.
+    sources:
+      permissions:
+        - android.permission.CALL_PHONE
+        - android.permission.READ_PHONE_STATE
+      strings:
+        - "*21*"
+        - "*61*"
+        - "*62*"
+        - "*67*"
+        - "call_forward"
+        - "forwarding_number"
+      apis:
+        - class: Landroid/content/Intent;
+          methods: [getStringExtra, getExtras]
+        - class: Landroid/os/Bundle;
+          methods: [getString]
+    transformations:
+      apis:
+        - class: Ljava/lang/String;
+          methods: [concat, format, valueOf]
+        - class: Ljava/lang/StringBuilder;
+          methods: [append, toString]
+    sinks:
+      apis:
+        - class: Landroid/content/Context;
+          methods: [startActivity]
+        - class: Landroid/app/Activity;
+          methods: [startActivity]
+        - class: Landroid/telephony/TelephonyManager;
+          methods: [sendUssdRequest]
+    supporting_indicators:
+      strings:
+        - "ACTION_CALL"
+        - "ACTION_DIAL"
+        - "tel:"
+        - "call forwarding"
+        - "CFU"
+        - "CFB"
+        - "CFNR"
+
+  browser_url_manipulation:
+    title: Remote URL opening and browser manipulation
+    description: >
+      Identifies code that receives or constructs URLs and launches them on
+      the device, potentially under remote instruction. Review URL sources,
+      command handlers, URI validation, intent flags, browser selection and
+      the eventual activity or WebView call. Opening a URL is not itself proof
+      of exploitation.
+    sources:
+      apis:
+        - class: Landroid/content/Intent;
+          methods: [getStringExtra, getData, getExtras]
+        - class: Landroid/os/Bundle;
+          methods: [getString]
+        - class: Landroid/net/Uri;
+          methods: [parse]
+    transformations:
+      apis:
+        - class: Landroid/net/Uri;
+          methods: [parse, encode]
+        - class: Ljava/lang/String;
+          methods: [concat, format, valueOf]
+    sinks:
+      strings:
+        - "android.intent.action.VIEW"
+      apis:
+        - class: Landroid/content/Intent;
+          methods: [setAction, setData, setDataAndType]
+        - class: Landroid/content/Context;
+          methods: [startActivity]
+        - class: Landroid/app/Activity;
+          methods: [startActivity]
+        - class: Landroid/webkit/WebView;
+          methods: [loadUrl, postUrl]
+    supporting_indicators:
+      strings:
+        - "http://"
+        - "https://"
+        - "ACTION_VIEW"
+        - "open_url"
+        - "browser"
+      apis:
+        - class: Landroid/content/Intent;
+          methods: [createChooser, setPackage]
+
+  application_masquerading:
+    title: Application identity and Settings masquerading
+    description: >
+      Identifies presentation and package-identity indicators that may be
+      used to disguise an application as Android Settings or another trusted
+      application. Review manifest application and activity labels, icons,
+      package identity, launcher components and runtime component changes.
+      A Settings-like label or icon alone is not proof of deception.
+    sources:
+      strings:
+        - "Settings"
+        - "com.android.settings"
+        - "android.settings"
+      apis:
+        - class: Landroid/content/pm/PackageManager;
+          methods: [getApplicationLabel, getApplicationIcon, getActivityIcon, getApplicationInfo, getActivityInfo]
+        - class: Landroid/content/Context;
+          methods: [getPackageName]
+        - class: Landroid/content/ComponentName;
+          methods: [getPackageName, getClassName]
+    transformations:
+      apis:
+        - class: Landroid/content/pm/PackageManager;
+          methods: [setComponentEnabledSetting]
+        - class: Landroid/content/ComponentName;
+          methods: [flattenToString, flattenToShortString]
+    sinks:
+      apis:
+        - class: Landroid/content/pm/PackageManager;
+          methods: [setComponentEnabledSetting]
+        - class: Landroid/content/pm/PackageInstaller;
+          methods: [install]
+    supporting_indicators:
+      strings:
+        - "android.intent.category.LAUNCHER"
+        - "android.intent.action.MAIN"
+        - "android:label"
+        - "android:icon"
+        - "SettingsActivity"
+
+  keylogging:
+    title: Keystroke and user-input capture
+    description: >
+      Identifies mechanisms that may capture typed text, key events or user
+      input, including accessibility event inspection, input-method services,
+      view callbacks and clipboard observation. Review which fields are
+      captured, target applications, activation conditions, storage and
+      transmission. Accessibility use alone does not establish keylogging.
+    sources:
+      permissions:
+        - android.permission.BIND_ACCESSIBILITY_SERVICE
+        - android.permission.BIND_INPUT_METHOD
+      apis:
+        - class: Landroid/view/accessibility/AccessibilityEvent;
+          methods: [getEventType, getText, getSource, getPackageName, getClassName]
+        - class: Landroid/view/accessibility/AccessibilityNodeInfo;
+          methods: [getText, getContentDescription, getViewIdResourceName]
+        - class: Landroid/inputmethodservice/InputMethodService;
+          methods: [onStartInput, onUpdateSelection, onKeyDown, onKeyUp]
+        - class: Landroid/view/View;
+          methods: [onKeyDown, onKeyUp, onKeyPreIme]
+        - class: Landroid/content/ClipboardManager;
+          methods: [getPrimaryClip, addPrimaryClipChangedListener]
+        - class: Landroid/content/ClipData;
+          methods: [getItemAt]
+    transformations:
+      apis:
+        - class: Ljava/lang/CharSequence;
+          methods: [toString]
+        - class: Ljava/lang/String;
+          methods: [toString, concat, valueOf]
+    sinks:
+      apis:
+        - class: Ljava/net/URLConnection;
+          methods: [getOutputStream]
+        - class: Ljava/io/OutputStream;
+          methods: [write]
+        - class: Landroid/content/SharedPreferences$Editor;
+          methods: [putString, apply, commit]
+        - class: Ljava/io/FileOutputStream;
+          methods: [write]
+    supporting_indicators:
+      strings:
+        - "password"
+        - "passwd"
+        - "inputType"
+        - "TYPE_TEXT_VARIATION_PASSWORD"
+        - "onKey"
+        - "AccessibilityEvent"
+        - "textChanged"
+
+  remote_screen_monitoring_and_control:
+    title: Remote screen monitoring and device control
+    description: >
+      Identifies screen capture, screen streaming and remote input-control
+      capabilities, including MediaProjection, virtual displays, image
+      acquisition and input injection. Review user-consent flow, capture
+      lifecycle, frame handling, control messages and communication paths.
+      API presence alone does not prove that a remote operator viewed or
+      controlled the screen.
+    sources:
+      permissions:
+        - android.permission.FOREGROUND_SERVICE
+      apis:
+        - class: Landroid/media/projection/MediaProjectionManager;
+          methods: [createScreenCaptureIntent, getMediaProjection]
+        - class: Landroid/media/ImageReader;
+          methods: [newInstance, acquireLatestImage, acquireNextImage]
+        - class: Landroid/media/Image;
+          methods: [getPlanes, getWidth, getHeight]
+        - class: Landroid/hardware/display/DisplayManager;
+          methods: [createVirtualDisplay]
+        - class: Landroid/view/Surface;
+          methods: [lockCanvas, unlockCanvasAndPost]
+    transformations:
+      apis:
+        - class: Landroid/graphics/Bitmap;
+          methods: [compress, copy, createBitmap]
+        - class: Ljava/nio/ByteBuffer;
+          methods: [get, position, remaining]
+    sinks:
+      apis:
+        - class: Landroid/hardware/display/VirtualDisplay;
+          methods: [release]
+        - class: Landroid/accessibilityservice/AccessibilityService;
+          methods: [dispatchGesture, performGlobalAction]
+        - class: Landroid/app/Instrumentation;
+          methods: [sendPointerSync, sendKeySync]
+        - class: Ljava/net/URLConnection;
+          methods: [getOutputStream]
+        - class: Ljava/io/OutputStream;
+          methods: [write]
+        - class: Lokhttp3/WebSocket;
+          methods: [send]
+    supporting_indicators:
+      strings:
+        - "MediaProjection"
+        - "screen capture"
+        - "virtual display"
+        - "VNC"
+        - "framebuffer"
+        - "screenshot"
+
+  command_and_control_communication:
+    title: Command-and-control communication and infrastructure
+    description: >
+      Identifies communication mechanisms used to discover or contact remote
+      infrastructure, receive server responses and exchange data. Review
+      endpoint construction, Telegram or other messaging integrations,
+      configuration retrieval, polling or push triggers, command payloads
+      and outbound data. A network endpoint alone does not establish C2.
+    sources:
+      strings:
+        - "api.telegram.org"
+        - "t.me/"
+        - "telegram"
+        - "bot_token"
+        - "getUpdates"
+        - "sendMessage"
+        - "wss://"
+        - "https://"
+      apis:
+        - class: Ljava/net/URL;
+          methods: [<URL_INIT>, openConnection]
+        - class: Ljava/net/URLConnection;
+          methods: [connect, getInputStream, getOutputStream]
+        - class: Ljava/net/HttpURLConnection;
+          methods: [setRequestMethod, getResponseCode, getInputStream, getOutputStream]
+        - class: Lokhttp3/OkHttpClient;
+          methods: [newCall, newWebSocket]
+        - class: Lokhttp3/Call;
+          methods: [execute, enqueue]
+        - class: Lokhttp3/WebSocket;
+          methods: [send, close]
+    transformations:
+      apis:
+        - class: Lorg/json/JSONObject;
+          methods: [put, toString, getString, getJSONObject]
+        - class: Landroid/util/Base64;
+          methods: [encode, encodeToString, decode]
+        - class: Ljavax/crypto/Cipher;
+          methods: [doFinal]
+    sinks:
+      apis:
+        - class: Ljava/net/URLConnection;
+          methods: [getOutputStream]
+        - class: Ljava/io/OutputStream;
+          methods: [write]
+        - class: Lokhttp3/Call;
+          methods: [execute, enqueue]
+        - class: Lokhttp3/WebSocket;
+          methods: [send]
+    supporting_indicators:
+      strings:
+        - "telegram"
+        - "bot"
+        - "command"
+        - "config"
+        - "polling"
+        - "heartbeat"
+        - "register"
+        - "device_id"
+
+  remote_command_execution:
+    title: Remote command dispatch and execution
+    description: >
+      Identifies command reception, dispatch and execution capabilities.
+      Review command parsers and dispatchers, remotely supplied arguments,
+      authorization or trigger logic, and the concrete operation invoked.
+      Include application self-termination commands (for example, killbot)
+      as one command capability rather than a separate behaviour. Receiving
+      a command does not prove that it was executed.
+    sources:
+      strings:
+        - "killbot"
+        - "command"
+        - "cmd"
+        - "action"
+        - "method"
+        - "type"
+      apis:
+        - class: Lorg/json/JSONObject;
+          methods: [getString, getInt, getJSONObject, optString, optInt]
+        - class: Landroid/content/Intent;
+          methods: [getStringExtra, getIntExtra, getExtras]
+        - class: Landroid/os/Bundle;
+          methods: [getString, getInt]
+        - class: Landroid/content/BroadcastReceiver;
+          methods: [onReceive]
+    transformations:
+      apis:
+        - class: Ljava/lang/Runtime;
+          methods: [getRuntime]
+        - class: Ljava/lang/ProcessBuilder;
+          methods: [command, start]
+        - class: Ljava/lang/reflect/Method;
+          methods: [invoke]
+        - class: Ljava/lang/Class;
+          methods: [forName, getMethod, getDeclaredMethod]
+    sinks:
+      apis:
+        - class: Ljava/lang/Runtime;
+          methods: [exec, exit]
+        - class: Ljava/lang/System;
+          methods: [exit]
+        - class: Landroid/os/Process;
+          methods: [killProcess]
+        - class: Landroid/app/Activity;
+          methods: [finish, finishAffinity]
+        - class: Landroid/content/Context;
+          methods: [stopService, stopSelf]
+        - class: Landroid/app/Service;
+          methods: [stopSelf, stopForeground]
+        - class: Landroid/content/pm/PackageManager;
+          methods: [setComponentEnabledSetting]
+    supporting_indicators:
+      strings:
+        - "killbot"
+        - "exit"
+        - "stop"
+        - "restart"
+        - "uninstall"
+        - "shell"
+        - "exec"
+        - "dispatch"
+
+  microphone_audio_surveillance:
+    title: Microphone access and audio surveillance
+    description: >
+      Identifies microphone access and audio recording or capture. Review
+      RECORD_AUDIO permission, recorder initialization and lifecycle,
+      activation triggers, output files or buffers, and whether recordings
+      are transmitted externally. Permission or recorder API presence alone
+      does not prove recording occurred.
+    sources:
+      permissions:
+        - android.permission.RECORD_AUDIO
+      apis:
+        - class: Landroid/media/MediaRecorder;
+          methods: [<INIT>, setAudioSource, setOutputFormat, setAudioEncoder, setOutputFile, prepare, start]
+        - class: Landroid/media/AudioRecord;
+          methods: [<INIT>, startRecording, read, getRecordingState]
+        - class: Landroid/media/MicrophoneInfo;
+          methods: [getAddress, getDescription]
+    transformations:
+      apis:
+        - class: Ljava/io/ByteArrayOutputStream;
+          methods: [write, toByteArray]
+        - class: Landroid/util/Base64;
+          methods: [encode, encodeToString]
+        - class: Ljavax/crypto/Cipher;
+          methods: [doFinal]
+    sinks:
+      apis:
+        - class: Landroid/media/MediaRecorder;
+          methods: [stop, release]
+        - class: Ljava/io/FileOutputStream;
+          methods: [write]
+        - class: Ljava/net/URLConnection;
+          methods: [getOutputStream]
+        - class: Ljava/io/OutputStream;
+          methods: [write]
+    supporting_indicators:
+      strings:
+        - "audio"
+        - "microphone"
+        - "voice"
+        - "record"
+        - "audio_source"
+        - "VOICE_COMMUNICATION"
+        - "MIC"
+
+  contact_collection:
+    title: Contact information collection and possible exfiltration
+    description: >
+      Identifies access to the contacts provider and extraction of contact
+      records such as names, phone numbers, email addresses and related
+      fields. Review query projections, cursor field reads, triggers,
+      aggregation and destinations. Contact access does not by itself prove
+      that records were transmitted.
+    sources:
+      permissions:
+        - android.permission.READ_CONTACTS
+      strings:
+        - "content://com.android.contacts"
+        - "Contacts"
+        - "Phone.CONTENT_URI"
+        - "CommonDataKinds"
+      apis:
+        - class: Landroid/provider/ContactsContract$Contacts;
+          methods: [CONTENT_URI]
+        - class: Landroid/provider/ContactsContract$CommonDataKinds$Phone;
+          methods: [CONTENT_URI]
+        - class: Landroid/provider/ContactsContract$CommonDataKinds$Email;
+          methods: [CONTENT_URI]
+        - class: Landroid/content/ContentResolver;
+          methods: [query]
+        - class: Landroid/database/Cursor;
+          methods: [moveToNext, getString, getColumnIndex, getColumnIndexOrThrow]
+    transformations:
+      apis:
+        - class: Lorg/json/JSONArray;
+          methods: [put, toString]
+        - class: Lorg/json/JSONObject;
+          methods: [put, toString]
+        - class: Landroid/util/Base64;
+          methods: [encode, encodeToString]
+    sinks:
+      apis:
+        - class: Ljava/net/URLConnection;
+          methods: [getOutputStream]
+        - class: Ljava/net/HttpURLConnection;
+          methods: [getOutputStream, connect]
+        - class: Ljava/io/OutputStream;
+          methods: [write]
+        - class: Ljava/net/Socket;
+          methods: [getOutputStream]
+        - class: Lokhttp3/Call;
+          methods: [execute, enqueue]
+        - class: Lokhttp3/RequestBody;
+          methods: [create]
+    supporting_indicators:
+      strings:
+        - "display_name"
+        - "data1"
+        - "phone"
+        - "email"
+        - "http://"
+        - "https://"
