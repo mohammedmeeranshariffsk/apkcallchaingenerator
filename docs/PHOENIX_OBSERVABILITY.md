@@ -34,7 +34,7 @@ set PHOENIX_CAPTURE_CONTENT=false
 | Span | Important attributes |
 |---|---|
 | `apk_analysis.run` | APK filename/size, behaviour, model, configured limits, selected/evaluated/skipped/failed counts, report assessment totals |
-| `apk_analysis.decompile.apktool` | Decompilation output directory and duration |
+| `apk_analysis.decompile.apktool` | Decompilation output directory, resource-decoding mode (`full` or `skipped`), whether fallback was used, primary decode error when applicable, and duration |
 | `apk_analysis.extract_smali` | Extracted method count, call-graph method count and edge count |
 | `apk_analysis.discover_candidates` | Source/sink/transformation/supporting match counts and API descriptors, candidate path count, path cap, ranked groups, selected candidates, candidate cap |
 | `apk_analysis.candidate.prepare_evidence` | Stable candidate ID, rank, heuristic score, method/path counts, evidence method/API/route-call descriptors and locations, character count, truncation counts |
@@ -74,3 +74,28 @@ These indicators are attached to candidates that already have a source-to-sink
 call route. They do not independently create a call-chain candidate. Manifest
 strings are decoded text observations; this stage does not inspect icon image
 pixels or prove visual masquerading.
+
+
+## Apktool resource-decoding fallback
+
+The pipeline first attempts normal Apktool decoding. If that fails, it retries with
+resource decoding disabled (`-r`). This can recover Smali from APKs whose binary
+resource table cannot be parsed.
+
+The fallback is accepted only when at least one `.smali` file is present in an
+Apktool `smali*` directory. The report pipeline then continues with the raw
+manifest/resources that Apktool preserved; resource-derived indicators may be
+incomplete or unavailable.
+
+Inspect these attributes:
+
+- `decompilation.resource_decoding=full`: normal resource decoding succeeded.
+- `decompilation.resource_decoding=skipped`: the resource-free retry succeeded.
+- `decompilation.fallback_used=true`: normal decoding failed and the retry was used.
+- `decompilation.primary_error`: diagnostic from the normal decode attempt.
+- `analysis.decompilation_resource_fallback`: run-level boolean summary.
+
+If both attempts fail, or the fallback produces no Smali source files, analysis
+stops with a decompilation error. A resource-free decode is not equivalent to a
+complete APK decode: manifest and resource-based static indicators can be
+missing or incomplete even when Smali analysis succeeds.
