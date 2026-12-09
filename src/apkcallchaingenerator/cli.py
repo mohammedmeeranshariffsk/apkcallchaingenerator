@@ -4,9 +4,21 @@ from __future__ import annotations
 
 import argparse
 import sys
+import time
 from pathlib import Path
 
 from apkcallchaingenerator.pipeline import run_analysis
+
+
+class _CliProgress:
+    def __init__(self) -> None:
+        self.started = time.perf_counter()
+        self.step = 0
+
+    def __call__(self, message: str) -> None:
+        self.step += 1
+        elapsed = time.perf_counter() - self.started
+        print(f"[{self.step:02d} +{elapsed:7.1f}s] {message}", flush=True)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -28,6 +40,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    progress = _CliProgress()
     try:
         report, output = run_analysis(
             args.apk,
@@ -39,6 +52,7 @@ def main(argv: list[str] | None = None) -> int:
             max_depth=args.max_depth,
             token_budget=args.token_budget,
             max_retries=args.max_retries,
+            progress_callback=progress,
         )
     except Exception as exc:
         print(f"Analysis failed: {type(exc).__name__}: {exc}", file=sys.stderr)

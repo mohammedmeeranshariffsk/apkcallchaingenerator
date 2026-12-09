@@ -99,3 +99,8 @@ If both attempts fail, or the fallback produces no Smali source files, analysis
 stops with a decompilation error. A resource-free decode is not equivalent to a
 complete APK decode: manifest and resource-based static indicators can be
 missing or incomplete even when Smali analysis succeeds.
+
+
+## Live CLI progress output
+
+The CLI prints timestamped progress messages for validation, Phoenix setup, Apktool decoding (including resource-free fallback), Smali extraction, call-graph construction, catalogue loading, static-indicator scanning, API matching, path grouping/ranking, candidate evidence preparation, token measurement, each LLM attempt, and report writing. Messages are emitted through an optional pipeline callback, so library callers can omit progress output. A zero-candidate run explicitly reports that no connected candidate paths were selected; detailed source/sink/path counts remain available in Phoenix.

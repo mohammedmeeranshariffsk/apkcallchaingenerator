@@ -5,6 +5,7 @@ from __future__ import annotations
 import shutil
 import subprocess
 from dataclasses import dataclass
+from typing import Callable
 from pathlib import Path
 
 from apkcallchaingenerator.configuration import ToolConfigError, ToolPaths
@@ -42,6 +43,7 @@ def decompile_apk_with_result(
     apk_path: str | Path,
     tool_paths: ToolPaths,
     output_dir: str | Path | None = None,
+    progress_callback: Callable[[str], None] | None = None,
 ) -> DecompilationResult:
     """Decode an APK, retrying without resources if normal decoding fails.
 
@@ -70,12 +72,16 @@ def decompile_apk_with_result(
         "-o", str(destination), "-f",
     ]
 
+    if progress_callback:
+        progress_callback("Starting Apktool full decode (including resources).")
     try:
         _run_apktool(base_command)
         if not destination.is_dir() or not _has_smali(destination):
             raise ApkDecompilationError(
                 "Apktool completed normal decoding but did not produce Smali source files."
             )
+        if progress_callback:
+            progress_callback(f"Apktool full decode completed; Smali files are present in {destination}.")
         return DecompilationResult(destination, "full", False)
     except FileNotFoundError as exc:
         raise ApkDecompilationError(
@@ -91,12 +97,17 @@ def decompile_apk_with_result(
     except ApkDecompilationError as exc:
         primary_error = str(exc)
 
+    if progress_callback:
+        progress_callback("Full resource decode failed; cleaning partial output and retrying Apktool with -r.")
+
     # Normal decoding may leave a partially-created output tree. Remove it
     # before retrying so stale files cannot be mistaken for fallback output.
     if destination.exists():
         shutil.rmtree(destination)
 
     fallback_command = [*base_command[:4], "-r", *base_command[4:]]
+    if progress_callback:
+        progress_callback("Starting Apktool resource-free decode (-r).")
     try:
         _run_apktool(fallback_command)
     except FileNotFoundError as exc:
@@ -121,6 +132,8 @@ def decompile_apk_with_result(
             f"Normal decode failure: {primary_error}"
         )
 
+    if progress_callback:
+        progress_callback(f"Resource-free decode completed; Smali files are present in {destination}.")
     return DecompilationResult(
         output_dir=destination,
         resource_decoding="skipped",
