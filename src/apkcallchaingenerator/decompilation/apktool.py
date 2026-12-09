@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import shutil
 import subprocess
+from dataclasses import dataclass
 from pathlib import Path
 
 from apkcallchaingenerator.configuration import ToolConfigError, ToolPaths
@@ -12,15 +14,40 @@ class ApkDecompilationError(RuntimeError):
     """Raised when APK validation or Apktool execution fails."""
 
 
-def decompile_apk(
+@dataclass(frozen=True)
+class DecompilationResult:
+    """Decoded APK location and the resource-decoding strategy used."""
+
+    output_dir: Path
+    resource_decoding: str
+    fallback_used: bool
+    primary_error: str | None = None
+
+
+def _run_apktool(command: list[str]) -> subprocess.CompletedProcess:
+    return subprocess.run(command, check=True, capture_output=True, text=True)
+
+
+def _has_smali(output_dir: Path) -> bool:
+    """Require at least one extracted Smali source file before continuing."""
+    return any(
+        path.is_file() and path.suffix == ".smali"
+        for smali_dir in output_dir.glob("smali*")
+        if smali_dir.is_dir()
+        for path in smali_dir.rglob("*.smali")
+    )
+
+
+def decompile_apk_with_result(
     apk_path: str | Path,
     tool_paths: ToolPaths,
     output_dir: str | Path | None = None,
-) -> Path:
-    """Decode an APK with Apktool and return the output directory.
+) -> DecompilationResult:
+    """Decode an APK, retrying without resources if normal decoding fails.
 
-    Java is resolved through PATH. The APK path is supplied at runtime;
-    it is never stored in the tool configuration.
+    Resource-free decoding preserves the raw manifest/resources where possible
+    while allowing Apktool to baksmali DEX files. The result is accepted only
+    when at least one Smali source file exists.
     """
     apk = Path(apk_path).expanduser()
     if not apk.is_file():
@@ -36,34 +63,76 @@ def decompile_apk(
         Path(output_dir).expanduser()
         if output_dir is not None
         else Path("build") / "decompiled" / apk.stem
-    )
-    destination = destination.resolve()
+    ).resolve()
 
-    command = [
-        "java",
-        "-jar",
-        str(apktool),
-        "d",
-        str(apk.resolve()),
-        "-o",
-        str(destination),
-        "-f",
+    base_command = [
+        "java", "-jar", str(apktool), "d", str(apk.resolve()),
+        "-o", str(destination), "-f",
     ]
+
     try:
-        subprocess.run(command, check=True, capture_output=True, text=True)
+        _run_apktool(base_command)
+        if not destination.is_dir() or not _has_smali(destination):
+            raise ApkDecompilationError(
+                "Apktool completed normal decoding but did not produce Smali source files."
+            )
+        return DecompilationResult(destination, "full", False)
     except FileNotFoundError as exc:
         raise ApkDecompilationError(
             "Java was not found. Install a JDK/JRE and make sure 'java' is on PATH."
         ) from exc
     except subprocess.CalledProcessError as exc:
-        details = (exc.stderr or exc.stdout or "").strip()
-        message = f"Apktool failed with exit code {exc.returncode}."
-        if details:
-            message = f"{message}\n{details}"
+        primary_details = (exc.stderr or exc.stdout or "").strip()
+        primary_error = (
+            f"Apktool normal resource decoding failed with exit code {exc.returncode}."
+        )
+        if primary_details:
+            primary_error = f"{primary_error}\n{primary_details}"
+    except ApkDecompilationError as exc:
+        primary_error = str(exc)
+
+    # Normal decoding may leave a partially-created output tree. Remove it
+    # before retrying so stale files cannot be mistaken for fallback output.
+    if destination.exists():
+        shutil.rmtree(destination)
+
+    fallback_command = [*base_command[:4], "-r", *base_command[4:]]
+    try:
+        _run_apktool(fallback_command)
+    except FileNotFoundError as exc:
+        raise ApkDecompilationError(
+            "Java was not found. Install a JDK/JRE and make sure 'java' is on PATH."
+        ) from exc
+    except subprocess.CalledProcessError as exc:
+        fallback_details = (exc.stderr or exc.stdout or "").strip()
+        message = (
+            "Apktool failed both normal and resource-free decoding. "
+            "The APK could not be prepared for Smali analysis.\n"
+            f"Normal decode: {primary_error}\n"
+            f"Resource-free decode exit code: {exc.returncode}."
+        )
+        if fallback_details:
+            message = f"{message}\n{fallback_details}"
         raise ApkDecompilationError(message) from exc
 
-    if not destination.is_dir():
+    if not destination.is_dir() or not _has_smali(destination):
         raise ApkDecompilationError(
-            f"Apktool completed but the expected output directory was not created: {destination}"
+            "Apktool resource-free decoding completed but produced no Smali source files. "
+            f"Normal decode failure: {primary_error}"
         )
-    return destination
+
+    return DecompilationResult(
+        output_dir=destination,
+        resource_decoding="skipped",
+        fallback_used=True,
+        primary_error=primary_error,
+    )
+
+
+def decompile_apk(
+    apk_path: str | Path,
+    tool_paths: ToolPaths,
+    output_dir: str | Path | None = None,
+) -> Path:
+    """Backward-compatible path-only wrapper around the detailed decoder."""
+    return decompile_apk_with_result(apk_path, tool_paths, output_dir).output_dir
