@@ -11,7 +11,7 @@ from apkcallchaingenerator.callgraph import build_call_graph
 from apkcallchaingenerator.candidate_ranking import group_and_rank_candidate_paths
 from apkcallchaingenerator.catalogue import load_catalogue
 from apkcallchaingenerator.configuration import load_tool_paths
-from apkcallchaingenerator.decompilation import decompile_apk
+from apkcallchaingenerator.decompilation import decompile_apk_with_result
 from apkcallchaingenerator.evaluation import (
     CandidateEvaluationError,
     GeminiCandidateEvaluator,
@@ -79,8 +79,22 @@ def run_analysis(
 
         with span("apk_analysis.decompile.apktool") as decompile_span:
             tool_paths = load_tool_paths()
-            smali_root = decompile_apk(apk, tool_paths, apktool_output)
+            decompilation = decompile_apk_with_result(apk, tool_paths, apktool_output)
+            smali_root = decompilation.output_dir
             decompile_span.set_attribute("decompilation.output_directory", str(smali_root))
+            decompile_span.set_attribute(
+                "decompilation.resource_decoding", decompilation.resource_decoding
+            )
+            decompile_span.set_attribute(
+                "decompilation.fallback_used", decompilation.fallback_used
+            )
+            if decompilation.primary_error:
+                decompile_span.set_attribute(
+                    "decompilation.primary_error", decompilation.primary_error
+                )
+            run_span.set_attribute(
+                "analysis.decompilation_resource_fallback", decompilation.fallback_used
+            )
             _mark_span_ok(decompile_span)
         with span("apk_analysis.extract_smali") as extract_span:
             methods = extract_smali_tree(smali_root)
