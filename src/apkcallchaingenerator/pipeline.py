@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from apkcallchaingenerator.behaviour_analysis import analyze_behaviour
 from apkcallchaingenerator.callgraph import build_call_graph
@@ -54,7 +54,13 @@ def run_analysis(
     token_budget: int = 12000,
     max_retries: int = 2,
     evaluator: Any | None = None,
+    progress_callback: Callable[[str], None] | None = None,
 ) -> tuple[dict, Path]:
+    def progress(message: str) -> None:
+        if progress_callback is not None:
+            progress_callback(message)
+
+    progress("Validating APK path and analysis limits.")
     apk = Path(apk_path).expanduser().resolve()
     if not apk.is_file():
         raise FileNotFoundError(f"APK not found: {apk}")
@@ -62,6 +68,7 @@ def run_analysis(
         raise ValueError("Candidate/token limits must be positive and retries cannot be negative.")
 
     # Configure the process-global provider before obtaining pipeline tracers.
+    progress("Configuring Phoenix tracing.")
     configure_phoenix_tracing()
     tracer = _tracer()
     def span(name):
@@ -79,7 +86,9 @@ def run_analysis(
 
         with span("apk_analysis.decompile.apktool") as decompile_span:
             tool_paths = load_tool_paths()
-            decompilation = decompile_apk_with_result(apk, tool_paths, apktool_output)
+            decompilation = decompile_apk_with_result(
+                apk, tool_paths, apktool_output, progress_callback=progress
+            )
             smali_root = decompilation.output_dir
             decompile_span.set_attribute("decompilation.output_directory", str(smali_root))
             decompile_span.set_attribute(
@@ -96,21 +105,28 @@ def run_analysis(
                 "analysis.decompilation_resource_fallback", decompilation.fallback_used
             )
             _mark_span_ok(decompile_span)
+        progress("Extracting Smali methods from decoded DEX files.")
         with span("apk_analysis.extract_smali") as extract_span:
             methods = extract_smali_tree(smali_root)
+            progress(f"Smali extraction complete: {len(methods)} methods found.")
+            progress("Building the inter-method call graph.")
             graph = build_call_graph(methods)
+            progress(f"Call graph built: {len(graph.defined_methods)} methods and {len(graph.edges)} edges.")
             extract_span.set_attribute("smali.method_count", len(methods))
             extract_span.set_attribute("call_graph.method_count", len(graph.defined_methods))
             extract_span.set_attribute("call_graph.edge_count", len(graph.edges))
             _mark_span_ok(extract_span)
+        progress("Loading the behaviour catalogue.")
         catalogue = load_catalogue()
         if behaviour_key not in catalogue.behaviours:
             raise ValueError(
                 f"Unknown behaviour '{behaviour_key}'. Available: {', '.join(catalogue.behaviours)}"
             )
         behaviour = catalogue.behaviours[behaviour_key]
+        progress(f"Scanning static indicators for behaviour: {behaviour_key}.")
         with span("apk_analysis.scan_static_indicators") as indicator_span:
             static_indicators = scan_static_indicators(smali_root, behaviour)
+            progress(f"Static indicator scan complete: {len(static_indicators)} matches.")
             indicator_span.set_attribute("indicators.total_match_count", len(static_indicators))
             for role in ("source", "transformation", "sink", "supporting"):
                 role_matches = [item for item in static_indicators if item.role == role]
@@ -120,13 +136,24 @@ def run_analysis(
                     [f"{item.kind}:{item.value}@{item.file}:{item.line_number}" for item in role_matches],
                 )
             _mark_span_ok(indicator_span)
+        progress("Matching behaviour sources, transformations, sinks, and supporting APIs.")
         with span("apk_analysis.discover_candidates") as discovery_span:
             path_limit = max_candidates * 20
             analysis = analyze_behaviour(graph, behaviour, max_paths=path_limit, max_depth=max_depth)
+            progress(
+                f"Indicator matching complete: {len(analysis.sources)} sources, "
+                f"{len(analysis.transformations)} transformations, {len(analysis.sinks)} sinks, "
+                f"{len(analysis.supporting_indicators)} supporting matches; "
+                f"{len(analysis.candidate_paths)} connected paths."
+            )
+            progress("Grouping and ranking discovered call paths.")
             ranked_groups = group_and_rank_candidate_paths(
                 analysis.candidate_paths, analysis.transformations, analysis.supporting_indicators
             )
             groups = ranked_groups[:max_candidates]
+            progress(f"Candidate ranking complete: {len(ranked_groups)} groups; selected {len(groups)}.")
+            if not groups:
+                progress("No candidates were discovered. Writing an empty-candidate report; stage counts are available in Phoenix.")
             discovery_span.set_attribute("discovery.source_match_count", len(analysis.sources))
             discovery_span.set_attribute("discovery.transformation_match_count", len(analysis.transformations))
             discovery_span.set_attribute("discovery.sink_match_count", len(analysis.sinks))
@@ -220,6 +247,7 @@ def run_analysis(
         budget_skipped_count = 0
         evaluation_failed_count = 0
         for candidate in groups:
+            progress(f"Candidate {candidate.rank}: preparing evidence ({len(candidate.methods)} methods, {len(candidate.paths)} path variants).")
             with span("apk_analysis.candidate") as candidate_span:
                 candidate_key = "|".join(
                     f"{method.class_descriptor}->{method.name}{method.descriptor}"
@@ -242,6 +270,7 @@ def run_analysis(
                         static_indicators=static_indicators,
                     )
                     prompt, _ = _evidence_prompt(evidence)
+                    progress(f"Candidate {candidate.rank}: evidence prepared ({len(evidence.methods)} methods, {len(evidence.api_calls)} API calls, {len(prompt)} prompt characters).")
                     preparation_span.set_attribute("evidence.method_count", len(evidence.methods))
                     preparation_span.set_attribute(
                         "evidence.methods",
@@ -278,6 +307,8 @@ def run_analysis(
                     token_span.set_attribute("tokens.within_budget", measurement.within_budget)
                     token_span.set_attribute("tokens.measurement_method", measurement.method)
                     _mark_span_ok(token_span)
+                budget_status = "within budget" if measurement.within_budget else "over budget"
+                progress(f"Candidate {candidate.rank}: token measurement complete ({measurement.input_tokens} tokens; budget {token_budget}; {budget_status}).")
                 call_chain = [
                     f"{method.class_descriptor}->{method.name}{method.descriptor}"
                     for method in candidate.methods
@@ -309,6 +340,7 @@ def run_analysis(
                 last_error = None
                 for attempt in range(max_retries + 1):
                     try:
+                        progress(f"Candidate {candidate.rank}: sending evidence to {model} (attempt {attempt + 1}/{max_retries + 1}).")
                         with span(f"apk_analysis.llm.evaluate_candidate.attempt_{attempt + 1}") as evaluation_span:
                             evaluation_span.set_attribute("candidate.id", candidate_id)
                             evaluation_span.set_attribute("candidate.rank", candidate.rank)
@@ -324,6 +356,7 @@ def run_analysis(
                             evaluation_span.set_attribute("candidate.missing_evidence_count", len(result.missing_evidence))
                             evaluation_span.set_attribute("candidate.limitation_count", len(result.limitations))
                             _mark_span_ok(evaluation_span)
+                        progress(f"Candidate {candidate.rank}: LLM assessment = {result.assessment}.")
                         evaluated_count += 1
                         results.append({
                             "call_chain": call_chain,
@@ -334,6 +367,7 @@ def run_analysis(
                         break
                     except CandidateEvaluationError as exc:
                         last_error = str(exc)
+                        progress(f"Candidate {candidate.rank}: evaluation attempt {attempt + 1} failed: {last_error}")
                         if attempt >= max_retries:
                             evaluation_failed_count += 1
                             run_span.set_attribute("analysis.evaluation_failed_count", evaluation_failed_count)
@@ -349,6 +383,7 @@ def run_analysis(
                 )
                 _mark_span_ok(candidate_span)
 
+        progress("Building the final analysis report.")
         report = build_analysis_report(
             behaviour_title=behaviour.title,
             candidates=results,
@@ -363,7 +398,9 @@ def run_analysis(
         run_span.set_attribute("analysis.report_not_evaluated_count", sum(1 for item in results if item["assessment"] == "not_evaluated"))
         _mark_span_ok(run_span)
         destination = Path(output_path) if output_path else Path("build") / "reports" / f"{apk.stem}.analysis.json"
-        return report, write_analysis_report(report, destination)
+        written_report = write_analysis_report(report, destination)
+        progress(f"Analysis complete. Report written to {written_report}.")
+        return report, written_report
 
 
 class _NullSpan:
