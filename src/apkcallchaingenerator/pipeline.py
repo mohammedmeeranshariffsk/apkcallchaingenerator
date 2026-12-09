@@ -386,9 +386,62 @@ def run_analysis(
                 _mark_span_ok(candidate_span)
 
         progress("Building the final analysis report.")
+        def report_match(item):
+            target = item.invocation.target
+            return {
+                "api": f"{target.class_descriptor}->{target.name}{target.descriptor}",
+                "caller": f"{item.caller.class_descriptor}->{item.caller.name}{item.caller.descriptor}",
+                "file": item.invocation.smali_file,
+                "line": item.invocation.line_number,
+            }
+
+        if analysis.candidate_paths:
+            discovery_status = "paths_found"
+            discovery_reason = None
+        elif not analysis.sources:
+            discovery_status = "no_source_callsites"
+            discovery_reason = "No configured source API callsites matched in the decoded call graph."
+        elif not analysis.sinks:
+            discovery_status = "no_sink_callsites"
+            discovery_reason = "No configured sink API callsites matched in the decoded call graph."
+        else:
+            discovery_status = "no_connected_paths"
+            discovery_reason = (
+                "Source and sink API callsites were found, but no directed method-call path "
+                f"connected their caller methods within max_depth={max_depth}."
+            )
+
+        discovery_diagnostics = {
+            "status": discovery_status,
+            "reason": discovery_reason,
+            "counts": {
+                "methods_extracted": len(methods),
+                "call_graph_methods": len(graph.defined_methods),
+                "call_graph_edges": len(graph.edges),
+                "static_indicator_matches": len(static_indicators),
+                "source_callsites": len(analysis.sources),
+                "transformation_callsites": len(analysis.transformations),
+                "sink_callsites": len(analysis.sinks),
+                "supporting_callsites": len(analysis.supporting_indicators),
+                "connected_paths": len(analysis.candidate_paths),
+                "ranked_groups": len(ranked_groups),
+                "selected_candidates": len(groups),
+            },
+            "matched_callsites": {
+                "sources": [report_match(item) for item in analysis.sources],
+                "transformations": [report_match(item) for item in analysis.transformations],
+                "sinks": [report_match(item) for item in analysis.sinks],
+                "supporting": [report_match(item) for item in analysis.supporting_indicators],
+            },
+            "analysis_scope": (
+                "Method-level call-graph reachability only; this does not prove register-level "
+                "data flow, runtime execution, or malicious intent."
+            ),
+        }
         report = build_analysis_report(
             behaviour_title=behaviour.title,
             candidates=results,
+            discovery=discovery_diagnostics,
         )
         run_span.set_attribute("analysis.evaluated_count", evaluated_count)
         run_span.set_attribute("analysis.budget_skipped_count", budget_skipped_count)
