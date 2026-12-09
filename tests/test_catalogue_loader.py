@@ -27,7 +27,7 @@ def test_sms_exfiltration_indicators_are_accessible():
     assert any(
         api.class_descriptor == "Landroid/content/ContentResolver;"
         and "query" in api.methods
-        for api in behaviour.sources.apis
+        for api in behaviour.supporting_indicators.apis
     )
     assert any(
         api.class_descriptor == "Ljava/io/OutputStream;"

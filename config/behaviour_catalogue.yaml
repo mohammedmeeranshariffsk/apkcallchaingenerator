@@ -25,14 +25,8 @@ behaviours:
         - "content://sms/outbox"
         - "android.provider.Telephony.SMS_RECEIVED"
       apis:
-        - class: Landroid/content/ContentResolver;
-          methods: [query]
-        - class: Landroid/provider/Telephony$Sms;
-          methods: [getDefaultSmsPackage]
         - class: Landroid/telephony/SmsMessage;
           methods: [createFromPdu, getMessageBody, getOriginatingAddress, getDisplayMessageBody]
-        - class: Landroid/database/Cursor;
-          methods: [moveToNext, getString, getColumnIndex, getColumnIndexOrThrow]
     transformations:
       apis:
         - class: Landroid/util/Base64;
@@ -70,6 +64,13 @@ behaviours:
         - "http://"
         - "https://"
       apis:
+        # These generic APIs are contextual evidence only. In particular,
+        # ContentResolver.query must be tied to an SMS provider URI before
+        # it can be treated as an SMS-reading source.
+        - class: Landroid/content/ContentResolver;
+          methods: [query]
+        - class: Landroid/provider/Telephony$Sms;
+          methods: [getDefaultSmsPackage]
         - class: Landroid/content/BroadcastReceiver;
           methods: [onReceive]
         - class: Landroid/content/Intent;
