@@ -240,6 +240,7 @@ def run_analysis(
 
         run_span.set_attribute("analysis.selected_candidate_count", len(groups))
         if evaluator is None and groups:
+            progress(f"Initializing LLM evaluator ({model}).")
             evaluator = GeminiCandidateEvaluator(model=model)
 
         results = []
@@ -295,6 +296,7 @@ def run_analysis(
                     )
                     preparation_span.set_attribute("prompt.character_count", len(prompt))
                     _mark_span_ok(preparation_span)
+                progress(f"Candidate {candidate.rank}: measuring prompt token usage.")
                 with span("apk_analysis.candidate.measure_tokens") as token_span:
                     measurement = measure_prompt_tokens(
                         prompt, budget=token_budget,
