@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 import time
 from pathlib import Path
@@ -35,13 +36,80 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--token-budget", type=int, default=12000, help="Maximum input tokens per candidate.")
     parser.add_argument("--max-retries", type=int, default=2)
     parser.add_argument("--apktool-output", type=Path)
+
+    parser.add_argument(
+        "--local-agentic", action="store_true",
+        help="Run bounded local-LLM investigation instead of Gemini candidate evaluation.",
+    )
+    parser.add_argument(
+        "--hypothesis", default=None,
+        help="Initial investigation hypothesis (required with --local-agentic).",
+    )
+    parser.add_argument(
+        "--local-base-url", default="http://127.0.0.1:8080/v1",
+        help="OpenAI-compatible llama-server base URL.",
+    )
+    parser.add_argument("--local-model", default="qwen2.5-coder-7b-instruct", help="Local model label.")
+    parser.add_argument("--investigation-rounds", type=int, default=8)
+    parser.add_argument("--max-tool-calls", type=int, default=24)
     return parser
+
+
+def _run_local_agentic(args: argparse.Namespace, progress: _CliProgress) -> int:
+    if not args.hypothesis or not args.hypothesis.strip():
+        raise ValueError("--hypothesis is required when --local-agentic is enabled.")
+    if args.investigation_rounds < 1 or args.max_tool_calls < 1:
+        raise ValueError("Investigation rounds and tool-call limits must be positive.")
+
+    from apkcallchaingenerator.configuration import load_tool_paths
+    from apkcallchaingenerator.decompilation import decompile_apk_with_result
+    from apkcallchaingenerator.investigation import (
+        AgenticInvestigator,
+        LocalLlamaCppClient,
+        StaticInvestigationTools,
+        investigation_report_to_dict,
+    )
+    from apkcallchaingenerator.smali import extract_smali_tree
+
+    apk = args.apk.expanduser().resolve()
+    if not apk.is_file():
+        raise FileNotFoundError(f"APK not found: {apk}")
+    progress("Decoding APK with Apktool.")
+    decoded = decompile_apk_with_result(
+        apk, load_tool_paths(), args.apktool_output, progress_callback=progress
+    )
+    progress("Extracting Smali methods and building the call graph.")
+    methods = extract_smali_tree(decoded.output_dir)
+    progress(f"Parsed {len(methods)} methods.")
+    tools = StaticInvestigationTools(decoded.output_dir, methods)
+    client = LocalLlamaCppClient(
+        base_url=args.local_base_url, model=args.local_model
+    )
+    progress("Starting bounded local-LLM investigation.")
+    report = AgenticInvestigator(
+        client, tools,
+        max_rounds=args.investigation_rounds,
+        max_tool_calls=args.max_tool_calls,
+    ).investigate(args.behaviour, args.hypothesis)
+
+    output = args.output or apk.with_suffix(".investigation.json")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(
+        json.dumps(investigation_report_to_dict(report), indent=2, ensure_ascii=False),
+        encoding="utf-8",
+    )
+    print(f"Investigation report: {output}")
+    print(f"Assessment: {report.assessment}")
+    print(f"Evidence references: {', '.join(report.evidence_references) or 'none'}")
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     progress = _CliProgress()
     try:
+        if args.local_agentic:
+            return _run_local_agentic(args, progress)
         report, output = run_analysis(
             args.apk,
             behaviour_key=args.behaviour,
