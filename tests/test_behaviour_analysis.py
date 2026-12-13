@@ -172,7 +172,7 @@ def test_does_not_create_path_when_source_and_sink_are_disconnected():
     assert result.candidate_paths == ()
 
 
-def test_analysis_matches_transformations_and_supporting_apis():
+def test_skips_secondary_matching_when_primary_source_and_sink_are_absent():
     caller = MethodReference("Lapp/Worker;", "process", "()V")
     api_refs = [
         MethodReference("Landroid/util/Base64;", "encodeToString", "()V"),
@@ -199,8 +199,10 @@ def test_analysis_matches_transformations_and_supporting_apis():
 
     result = analyze_behaviour(graph, behaviour)
 
-    assert len(result.transformations) == 1
-    assert len(result.supporting_indicators) == 1
+    assert result.sources == ()
+    assert result.sinks == ()
+    assert result.transformations == ()
+    assert result.supporting_indicators == ()
     assert result.candidate_paths == ()
 
 
