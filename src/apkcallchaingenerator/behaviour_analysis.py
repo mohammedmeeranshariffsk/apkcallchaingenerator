@@ -1,4 +1,4 @@
-""""Correlate primary behaviour indicators before collecting secondary matches.
+"""Correlate primary behaviour indicators before collecting secondary matches.
 
 Candidate paths show call-graph reachability only. Inspect Smali evidence
 before deciding whether a behaviour is actually supported.
