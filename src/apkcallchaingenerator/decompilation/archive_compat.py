@@ -24,7 +24,7 @@ class ArchivePreparationResult:
     original_sha256: str
     prepared_sha256: str
     cleared_encryption_flags: tuple[str, ...] = ()
-    omitted_asset_paths: tuple[str, ...] = ()
+    remapped_asset_paths: tuple[tuple[str, str], ...] = ()
     removed_signature_entries: tuple[str, ...] = ()
     warning: str | None = None
 
@@ -33,10 +33,13 @@ class ArchivePreparationResult:
         result["apk_path"] = str(self.apk_path)
         for key in (
             "cleared_encryption_flags",
-            "omitted_asset_paths",
             "removed_signature_entries",
         ):
             result[key] = list(result[key])
+        result["remapped_asset_paths"] = [
+            {"original": original, "prepared": prepared}
+            for original, prepared in self.remapped_asset_paths
+        ]
         return result
 
 
@@ -145,9 +148,8 @@ def prepare_apk_archive(
 ) -> ArchivePreparationResult:
     """Return the original APK or a verified compatibility copy for Apktool.
 
-    Only overlong/unsafe entries under assets/ may be omitted, because this
-    pipeline consumes Smali and does not use packaged runtime assets. Unsafe
-    paths elsewhere are fatal. APK signing metadata is removed from a rebuilt
+    Only overlong/unsafe entries under assets/ are remapped to safe staging
+    names; their bytes are preserved. Unsafe paths elsewhere are fatal. APK signing metadata is removed from a rebuilt
     copy because ZIP reconstruction invalidates APK signatures.
     """
     source = Path(apk_path).expanduser().resolve()
@@ -189,9 +191,25 @@ def prepare_apk_archive(
                 f"omit required entries: {unsafe_critical[:5]}"
             )
 
-        omitted = set(unsafe_assets)
         signature_set = set(signatures)
         encrypted_set = set(encrypted)
+        unsafe_asset_names = set(unsafe_assets)
+        remap_by_offset: dict[int, str] = {}
+        remapped_paths: list[tuple[str, str]] = []
+        remapped_index = 0
+        for info in infos:
+            if info.filename not in unsafe_asset_names:
+                continue
+            remapped_index += 1
+            suffix = Path(info.filename).suffix
+            if len(suffix) > 16 or not suffix[1:].isalnum():
+                suffix = ""
+            safe_name = (
+                f"assets/__apkcg_remapped__/entry_{remapped_index:05d}_"
+                f"{hashlib.sha256(info.filename.encode('utf-8')).hexdigest()[:12]}{suffix}"
+            )
+            remap_by_offset[info.header_offset] = safe_name
+            remapped_paths.append((info.filename, safe_name))
         destination_dir = Path(staging_dir).expanduser().resolve()
         destination_dir.mkdir(parents=True, exist_ok=True)
         destination = destination_dir / f"{source.stem}.prepared.apk"
@@ -205,7 +223,7 @@ def prepare_apk_archive(
             with zipfile.ZipFile(temporary, "w", allowZip64=True) as output:
                 for info in infos:
                     name = info.filename
-                    if name in omitted or name in signature_set:
+                    if name in signature_set:
                         continue
                     if info.is_dir():
                         data = b""
@@ -224,7 +242,8 @@ def prepare_apk_archive(
                         raise ApkArchivePreparationError(
                             f"ZIP entry {name!r} failed size/CRC verification."
                         )
-                    clone = zipfile.ZipInfo(name, date_time=info.date_time)
+                    output_name = remap_by_offset.get(info.header_offset, name)
+                    clone = zipfile.ZipInfo(output_name, date_time=info.date_time)
                     clone.compress_type = info.compress_type
                     clone.comment = info.comment
                     clone.external_attr = info.external_attr
@@ -250,6 +269,6 @@ def prepare_apk_archive(
         original_sha256=original_hash,
         prepared_sha256=_sha256(destination),
         cleared_encryption_flags=tuple(sorted(encrypted)),
-        omitted_asset_paths=tuple(sorted(omitted)),
+        remapped_asset_paths=tuple(remapped_paths),
         removed_signature_entries=tuple(sorted(signatures)),
     )
