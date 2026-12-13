@@ -477,6 +477,11 @@ def run_analysis(
             candidates=results,
             discovery=discovery_diagnostics,
         )
+        report["decompilation"] = {
+            "output_directory": str(smali_root),
+            "resource_decoding": decompilation.resource_decoding,
+            "archive_preparation": decompilation.archive_preparation,
+        }
         run_span.set_attribute("analysis.evaluated_count", evaluated_count)
         run_span.set_attribute("analysis.budget_skipped_count", budget_skipped_count)
         run_span.set_attribute("analysis.evaluation_failed_count", evaluation_failed_count)

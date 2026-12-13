@@ -9,6 +9,7 @@ from typing import Callable
 from pathlib import Path
 
 from apkcallchaingenerator.configuration import ToolConfigError, ToolPaths
+from apkcallchaingenerator.decompilation.archive_compat import prepare_apk_archive
 
 
 class ApkDecompilationError(RuntimeError):
@@ -23,6 +24,7 @@ class DecompilationResult:
     resource_decoding: str
     fallback_used: bool
     primary_error: str | None = None
+    archive_preparation: dict | None = None
 
 
 def _run_apktool(command: list[str]) -> subprocess.CompletedProcess:
@@ -67,8 +69,19 @@ def decompile_apk_with_result(
         else Path("build") / "decompiled" / apk.stem
     ).resolve()
 
+    if progress_callback:
+        progress_callback("Inspecting APK ZIP structure and preparing a safe analysis copy if required.")
+    preparation = prepare_apk_archive(apk, destination.parent / ".apk-prepared")
+    apk_for_decode = preparation.apk_path
+    if preparation.changed and progress_callback:
+        progress_callback(
+            "Prepared a verified APK compatibility copy "
+            f"(cleared {len(preparation.cleared_encryption_flags)} verified encryption flags; "
+            f"remapped {len(preparation.remapped_asset_paths)} incompatible asset paths)."
+        )
+
     base_command = [
-        "java", "-jar", str(apktool), "d", str(apk.resolve()),
+        "java", "-jar", str(apktool), "d", str(apk_for_decode),
         "-o", str(destination), "-f",
     ]
 
@@ -82,7 +95,7 @@ def decompile_apk_with_result(
             )
         if progress_callback:
             progress_callback(f"Apktool full decode completed; Smali files are present in {destination}.")
-        return DecompilationResult(destination, "full", False)
+        return DecompilationResult(destination, "full", False, archive_preparation=preparation.to_dict())
     except FileNotFoundError as exc:
         raise ApkDecompilationError(
             "Java was not found. Install a JDK/JRE and make sure 'java' is on PATH."
@@ -139,6 +152,7 @@ def decompile_apk_with_result(
         resource_decoding="skipped",
         fallback_used=True,
         primary_error=primary_error,
+        archive_preparation=preparation.to_dict(),
     )
 
 

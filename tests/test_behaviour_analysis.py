@@ -172,7 +172,7 @@ def test_does_not_create_path_when_source_and_sink_are_disconnected():
     assert result.candidate_paths == ()
 
 
-def test_analysis_matches_transformations_and_supporting_apis():
+def test_skips_secondary_matching_when_primary_source_and_sink_are_absent():
     caller = MethodReference("Lapp/Worker;", "process", "()V")
     api_refs = [
         MethodReference("Landroid/util/Base64;", "encodeToString", "()V"),
@@ -199,8 +199,10 @@ def test_analysis_matches_transformations_and_supporting_apis():
 
     result = analyze_behaviour(graph, behaviour)
 
-    assert len(result.transformations) == 1
-    assert len(result.supporting_indicators) == 1
+    assert result.sources == ()
+    assert result.sinks == ()
+    assert result.transformations == ()
+    assert result.supporting_indicators == ()
     assert result.candidate_paths == ()
 
 
@@ -211,3 +213,32 @@ def test_rejects_invalid_path_limits():
         assert "max_paths" in str(exc)
     else:
         raise AssertionError("Expected invalid max_paths to fail")
+
+
+def test_matches_secondary_indicators_only_after_primary_gate_passes():
+    caller = MethodReference("Lapp/Worker;", "process", "()V")
+    source_api = MethodReference("Landroid/content/ContentResolver;", "query", "()V")
+    sink_api = MethodReference("Ljava/io/OutputStream;", "write", "()V")
+    transform_api = MethodReference("Landroid/util/Base64;", "encodeToString", "()V")
+    support_api = MethodReference("Ljava/net/URL;", "openConnection", "()V")
+    graph = build_call_graph([
+        _method(caller.class_descriptor, caller.name, [
+            Invocation("invoke-virtual", source_api, (), 1),
+            Invocation("invoke-virtual", sink_api, (), 2),
+            Invocation("invoke-static", transform_api, (), 3),
+            Invocation("invoke-virtual", support_api, (), 4),
+        ])
+    ])
+    behaviour = _behaviour(
+        [ApiIndicator(source_api.class_descriptor, ("query",))],
+        [ApiIndicator(sink_api.class_descriptor, ("write",))],
+        transformations=[ApiIndicator(transform_api.class_descriptor, ("encodeToString",))],
+        supporting=[ApiIndicator(support_api.class_descriptor, ("openConnection",))],
+    )
+
+    result = analyze_behaviour(graph, behaviour)
+
+    assert len(result.sources) == 1
+    assert len(result.sinks) == 1
+    assert len(result.transformations) == 1
+    assert len(result.supporting_indicators) == 1

@@ -1,7 +1,7 @@
-"""Correlate catalogue API indicators with the method-level call graph.
+"""Correlate primary behaviour indicators before collecting secondary matches.
 
-Candidate paths show call-graph reachability only. Inspect the Smali method
-evidence before deciding whether a behaviour is actually supported.
+Candidate paths show call-graph reachability only. Inspect Smali evidence
+before deciding whether a behaviour is actually supported.
 """
 
 from __future__ import annotations
@@ -37,7 +37,7 @@ class CandidateCallPath:
 
 @dataclass(frozen=True)
 class BehaviourGraphAnalysis:
-    """Catalogue indicator matches and candidate call paths for one behaviour."""
+    """Primary and secondary matches for one behaviour."""
 
     behaviour_key: str
     sources: tuple[ApiIndicatorMatch, ...]
@@ -65,8 +65,7 @@ def find_api_matches(
     matches: list[ApiIndicatorMatch] = []
 
     for edge in graph.edges:
-        key = (edge.target.class_descriptor, edge.target.name)
-        indicator = indicators.get(key)
+        indicator = indicators.get((edge.target.class_descriptor, edge.target.name))
         if indicator is not None:
             matches.append(
                 ApiIndicatorMatch(
@@ -126,10 +125,8 @@ def find_candidate_call_paths(
 ) -> tuple[CandidateCallPath, ...]:
     """Find bounded method-call paths between source and sink API callsites.
 
-    Traversal uses only internal edges (calls to methods defined in this APK).
-    A path may contain zero inter-method edges when source and sink APIs are
-    called by the same method. This remains a reachability candidate, not a
-    verified behaviour.
+    Traversal uses only internal edges. Reachability is a candidate, not
+    verified data flow.
     """
     if max_paths < 1:
         raise ValueError("max_paths must be at least 1.")
@@ -197,12 +194,28 @@ def analyze_behaviour(
     max_paths: int = 100,
     max_depth: int = 30,
 ) -> BehaviourGraphAnalysis:
-    """Match all API groups and find candidate source-to-sink call paths."""
+    """Gate expensive secondary matching on primary source and sink evidence.
+
+    Transformations and supporting APIs are contextual indicators. They are
+    deliberately not scanned unless this APK contains at least one primary
+    source API and one primary sink API for the selected behaviour.
+    """
     sources = find_api_matches(graph, behaviour.sources, "source")
+    sinks = find_api_matches(graph, behaviour.sinks, "sink")
+
+    if not sources or not sinks:
+        return BehaviourGraphAnalysis(
+            behaviour_key=behaviour.key,
+            sources=sources,
+            transformations=(),
+            sinks=sinks,
+            supporting_indicators=(),
+            candidate_paths=(),
+        )
+
     transformations = find_api_matches(
         graph, behaviour.transformations, "transformation"
     )
-    sinks = find_api_matches(graph, behaviour.sinks, "sink")
     supporting = find_api_matches(
         graph, behaviour.supporting_indicators, "supporting"
     )
