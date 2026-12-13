@@ -111,14 +111,24 @@ def _decode_flagged_entry(archive: zipfile.ZipFile, info: zipfile.ZipInfo) -> by
 
 
 def _is_unsafe_asset_path(name: str) -> bool:
-    parts = name.replace("\\", "/").split("/")
+    normalized = name.replace("\\", "/").rstrip("/")
+    parts = normalized.split("/")
+    reserved = {"CON", "PRN", "AUX", "NUL"} | {
+        f"{prefix}{number}" for prefix in ("COM", "LPT") for number in range(1, 10)
+    }
+    invalid_component = any(
+        any(character in '<>:"|?*' for character in part)
+        or part.endswith((".", " "))
+        or part.split(".", 1)[0].upper() in reserved
+        for part in parts
+    )
     return (
         name.startswith(("/", "\\\\"))
-        or any(part in ("", ".", "..") for part in parts if part)
+        or any(part in ("", ".", "..") for part in parts)
+        or invalid_component
         or max((len(part) for part in parts), default=0) > _MAX_WINDOWS_COMPONENT
         or len(name) > _MAX_WINDOWS_RELATIVE_PATH
     )
-
 
 def _is_signature_entry(name: str) -> bool:
     upper = name.upper()
