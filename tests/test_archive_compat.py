@@ -9,8 +9,8 @@ from apkcallchaingenerator.decompilation.archive_compat import prepare_apk_archi
 
 def _set_encryption_flag_on_first_entry(path: Path) -> None:
     data = bytearray(path.read_bytes())
-    local = data.find(b"PK\\x03\\x04")
-    central = data.find(b"PK\\x01\\x02")
+    local = data.find(bytes.fromhex("504b0304"))
+    central = data.find(bytes.fromhex("504b0102"))
     assert local >= 0 and central >= 0
     local_flags = struct.unpack_from("<H", data, local + 6)[0]
     central_flags = struct.unpack_from("<H", data, central + 8)[0]
