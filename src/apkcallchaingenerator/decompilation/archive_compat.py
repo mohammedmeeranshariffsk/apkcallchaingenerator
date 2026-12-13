@@ -1,0 +1,241 @@
+"""Safely normalize APK ZIP metadata and Windows-incompatible asset paths.
+
+The original APK is never modified. Rebuilding is allowed only after every
+retained entry has been decoded and verified against its declared size and CRC.
+"""
+from __future__ import annotations
+
+import hashlib
+import struct
+import zlib
+import zipfile
+from dataclasses import asdict, dataclass
+from pathlib import Path
+
+
+class ApkArchivePreparationError(RuntimeError):
+    """Raised when an APK cannot be normalized without guessing."""
+
+
+@dataclass(frozen=True)
+class ArchivePreparationResult:
+    apk_path: Path
+    changed: bool
+    original_sha256: str
+    prepared_sha256: str
+    cleared_encryption_flags: tuple[str, ...] = ()
+    omitted_asset_paths: tuple[str, ...] = ()
+    removed_signature_entries: tuple[str, ...] = ()
+
+    def to_dict(self) -> dict:
+        result = asdict(self)
+        result["apk_path"] = str(self.apk_path)
+        for key in (
+            "cleared_encryption_flags",
+            "omitted_asset_paths",
+            "removed_signature_entries",
+        ):
+            result[key] = list(result[key])
+        return result
+
+
+_LOCAL_HEADER = struct.Struct("<IHHHHHIIIHH")
+_LOCAL_FILE_HEADER_SIGNATURE = 0x04034B50
+_MAX_WINDOWS_COMPONENT = 240
+_MAX_WINDOWS_RELATIVE_PATH = 200
+
+
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _decode_flagged_entry(archive: zipfile.ZipFile, info: zipfile.ZipInfo) -> bytes:
+    """Decode a flagged entry from its raw ZIP payload and verify its CRC.
+
+    This deliberately does not assume that the encryption bit is false. It
+    accepts the entry only if the raw stored/DEFLATE payload independently
+    decodes to the exact declared size and CRC.
+    """
+    with archive.fp as _unused:
+        pass
+    archive.fp.seek(info.header_offset)
+    header = archive.fp.read(_LOCAL_HEADER.size)
+    if len(header) != _LOCAL_HEADER.size:
+        raise ApkArchivePreparationError(
+            f"Truncated local ZIP header for entry {info.filename!r}."
+        )
+    fields = _LOCAL_HEADER.unpack(header)
+    if fields[0] != _LOCAL_FILE_HEADER_SIGNATURE:
+        raise ApkArchivePreparationError(
+            f"Invalid local ZIP header for entry {info.filename!r}."
+        )
+    local_flags, method = fields[2], fields[3]
+    name_length, extra_length = fields[-2], fields[-1]
+    if method != info.compress_type:
+        raise ApkArchivePreparationError(
+            f"Compression method mismatch for entry {info.filename!r}."
+        )
+    if local_flags & 0x0001 == 0:
+        raise ApkArchivePreparationError(
+            f"Central/local encryption flags disagree for entry {info.filename!r}."
+        )
+    archive.fp.seek(info.header_offset + _LOCAL_HEADER.size + name_length + extra_length)
+    compressed = archive.fp.read(info.compress_size)
+    if len(compressed) != info.compress_size:
+        raise ApkArchivePreparationError(
+            f"Truncated compressed payload for entry {info.filename!r}."
+        )
+    try:
+        if method == zipfile.ZIP_STORED:
+            data = compressed
+        elif method == zipfile.ZIP_DEFLATED:
+            data = zlib.decompress(compressed, -zlib.MAX_WBITS)
+        else:
+            raise ApkArchivePreparationError(
+                f"Cannot safely validate flagged entry {info.filename!r}: "
+                f"unsupported compression method {method}."
+            )
+    except zlib.error as exc:
+        raise ApkArchivePreparationError(
+            f"Flagged entry {info.filename!r} is not valid unencrypted "
+            "STORE/DEFLATE data; refusing to clear its encryption flag."
+        ) from exc
+    if len(data) != info.file_size or (zlib.crc32(data) & 0xFFFFFFFF) != info.CRC:
+        raise ApkArchivePreparationError(
+            f"Flagged entry {info.filename!r} failed size/CRC verification; "
+            "refusing to clear its encryption flag."
+        )
+    return data
+
+
+def _is_unsafe_asset_path(name: str) -> bool:
+    parts = name.replace("\\", "/").split("/")
+    return (
+        name.startswith(("/", "\\\\"))
+        or any(part in ("", ".", "..") for part in parts if part)
+        or max((len(part) for part in parts), default=0) > _MAX_WINDOWS_COMPONENT
+        or len(name) > _MAX_WINDOWS_RELATIVE_PATH
+    )
+
+
+def _is_signature_entry(name: str) -> bool:
+    upper = name.upper()
+    if not upper.startswith("META-INF/"):
+        return False
+    leaf = upper.rsplit("/", 1)[-1]
+    return leaf == "MANIFEST.MF" or leaf.endswith((".SF", ".RSA", ".DSA", ".EC"))
+
+
+def prepare_apk_archive(
+    apk_path: str | Path,
+    staging_dir: str | Path,
+) -> ArchivePreparationResult:
+    """Return the original APK or a verified compatibility copy for Apktool.
+
+    Only overlong/unsafe entries under assets/ may be omitted, because this
+    pipeline consumes Smali and does not use packaged runtime assets. Unsafe
+    paths elsewhere are fatal. APK signing metadata is removed from a rebuilt
+    copy because ZIP reconstruction invalidates APK signatures.
+    """
+    source = Path(apk_path).expanduser().resolve()
+    if not source.is_file():
+        raise ApkArchivePreparationError(f"APK file not found: {source}")
+    original_hash = _sha256(source)
+    try:
+        archive = zipfile.ZipFile(source, "r")
+    except (OSError, zipfile.BadZipFile) as exc:
+        raise ApkArchivePreparationError(f"APK is not a readable ZIP archive: {exc}") from exc
+
+    with archive:
+        infos = archive.infolist()
+        encrypted = [item.filename for item in infos if item.flag_bits & 0x0001]
+        unsafe_assets = [
+            item.filename for item in infos
+            if item.filename.lower().startswith("assets/")
+            and _is_unsafe_asset_path(item.filename)
+        ]
+        unsafe_critical = [
+            item.filename for item in infos
+            if not item.filename.lower().startswith("assets/")
+            and _is_unsafe_asset_path(item.filename)
+        ]
+        signatures = [item.filename for item in infos if _is_signature_entry(item.filename)]
+        needs_rebuild = bool(encrypted or unsafe_assets or unsafe_critical)
+        if not needs_rebuild:
+            return ArchivePreparationResult(
+                source, False, original_hash, original_hash
+            )
+        if unsafe_critical:
+            raise ApkArchivePreparationError(
+                "APK contains Windows-incompatible non-asset paths; refusing to "
+                f"omit required entries: {unsafe_critical[:5]}"
+            )
+
+        omitted = set(unsafe_assets)
+        signature_set = set(signatures)
+        encrypted_set = set(encrypted)
+        destination_dir = Path(staging_dir).expanduser().resolve()
+        destination_dir.mkdir(parents=True, exist_ok=True)
+        destination = destination_dir / f"{source.stem}.prepared.apk"
+        if destination == source:
+            raise ApkArchivePreparationError("Prepared APK path must differ from the original.")
+        temporary = destination.with_suffix(".tmp.apk")
+        if temporary.exists():
+            temporary.unlink()
+
+        try:
+            with zipfile.ZipFile(temporary, "w", allowZip64=True) as output:
+                for info in infos:
+                    name = info.filename
+                    if name in omitted or name in signature_set:
+                        continue
+                    if info.is_dir():
+                        data = b""
+                    elif name in encrypted_set:
+                        data = _decode_flagged_entry(archive, info)
+                    else:
+                        try:
+                            data = archive.read(info)
+                        except (RuntimeError, NotImplementedError, zipfile.BadZipFile) as exc:
+                            raise ApkArchivePreparationError(
+                                f"Cannot safely read ZIP entry {name!r}: {exc}"
+                            ) from exc
+                    if len(data) != info.file_size or (
+                        zlib.crc32(data) & 0xFFFFFFFF
+                    ) != info.CRC:
+                        raise ApkArchivePreparationError(
+                            f"ZIP entry {name!r} failed size/CRC verification."
+                        )
+                    clone = zipfile.ZipInfo(name, date_time=info.date_time)
+                    clone.compress_type = info.compress_type
+                    clone.comment = info.comment
+                    clone.external_attr = info.external_attr
+                    clone.internal_attr = info.internal_attr
+                    clone.create_system = info.create_system
+                    clone.extra = b""
+                    output.writestr(clone, data)
+            with zipfile.ZipFile(temporary, "r") as check:
+                bad_entry = check.testzip()
+                if bad_entry is not None:
+                    raise ApkArchivePreparationError(
+                        f"Rebuilt APK failed CRC validation at {bad_entry!r}."
+                    )
+            temporary.replace(destination)
+        except Exception:
+            if temporary.exists():
+                temporary.unlink()
+            raise
+
+    return ArchivePreparationResult(
+        apk_path=destination,
+        changed=True,
+        original_sha256=original_hash,
+        prepared_sha256=_sha256(destination),
+        cleared_encryption_flags=tuple(sorted(encrypted)),
+        omitted_asset_paths=tuple(sorted(omitted)),
+        removed_signature_entries=tuple(sorted(signatures)),
+    )
