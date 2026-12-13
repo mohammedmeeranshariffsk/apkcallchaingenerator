@@ -281,7 +281,7 @@ behaviours:
         - class: Landroid/os/Bundle;
           methods: [getString]
     transformations:
-      apis:
+      apis: []
     sinks:
       apis:
         - class: Landroid/content/Context;
