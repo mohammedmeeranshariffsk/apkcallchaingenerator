@@ -28,6 +28,7 @@ def build_evidence_index(evidence) -> dict[str, dict]:
     for i, item in enumerate(evidence.route_calls, 1):
         index[f"C{i}"] = {
             "kind": "internal_callsite",
+            "edge_kind": item.edge_kind,
             "file": item.smali_file,
             "line": item.line_number,
             "caller": f"{item.caller.class_descriptor}->{item.caller.name}{item.caller.descriptor}",

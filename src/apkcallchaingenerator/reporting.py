@@ -18,16 +18,20 @@ def build_analysis_report(
     Discovery diagnostics are kept separate from candidate assessments: indicator
     matches and call-graph reachability are not proof of data flow or behaviour.
     """
+    serialized_candidates = []
+    for candidate in candidates:
+        serialized = {
+            "call_chain": list(candidate["call_chain"]),
+            "summary": candidate["summary"],
+            "assessment": candidate["assessment"],
+        }
+        if "call_edges" in candidate:
+            serialized["call_edges"] = candidate["call_edges"]
+        serialized_candidates.append(serialized)
+
     report = {
         "behaviour_title": behaviour_title,
-        "candidates": [
-            {
-                "call_chain": list(candidate["call_chain"]),
-                "summary": candidate["summary"],
-                "assessment": candidate["assessment"],
-            }
-            for candidate in candidates
-        ],
+        "candidates": serialized_candidates,
     }
     if discovery is not None:
         report["discovery"] = discovery

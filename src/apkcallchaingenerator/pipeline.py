@@ -327,11 +327,39 @@ def run_analysis(
                     for path in candidate.paths
                 )
                 call_chain.extend(sink_calls)
+                call_edges = []
+                seen_call_edges = set()
+                for path in candidate.paths:
+                    for edge in path.call_edges:
+                        key = (
+                            edge.caller,
+                            edge.target,
+                            edge.smali_file,
+                            edge.line_number,
+                            edge.edge_kind,
+                        )
+                        if key in seen_call_edges:
+                            continue
+                        seen_call_edges.add(key)
+                        call_edges.append({
+                            "kind": edge.edge_kind,
+                            "caller": (
+                                f"{edge.caller.class_descriptor}->{edge.caller.name}"
+                                f"{edge.caller.descriptor}"
+                            ),
+                            "callee": (
+                                f"{edge.target.class_descriptor}->{edge.target.name}"
+                                f"{edge.target.descriptor}"
+                            ),
+                            "file": edge.smali_file,
+                            "line": edge.line_number,
+                        })
                 if not measurement.within_budget:
                     budget_skipped_count += 1
                     run_span.set_attribute("analysis.budget_skipped_count", budget_skipped_count)
                     results.append({
                         "call_chain": call_chain,
+                        "call_edges": call_edges,
                         "summary": "Not evaluated because the candidate exceeded the configured token budget.",
                         "assessment": "not_evaluated",
                     })
@@ -362,6 +390,7 @@ def run_analysis(
                         evaluated_count += 1
                         results.append({
                             "call_chain": call_chain,
+                            "call_edges": call_edges,
                             "summary": result.summary,
                             "assessment": result.assessment,
                         })
@@ -375,6 +404,7 @@ def run_analysis(
                             run_span.set_attribute("analysis.evaluation_failed_count", evaluation_failed_count)
                             results.append({
                                 "call_chain": call_chain,
+                                "call_edges": call_edges,
                                 "summary": "Not evaluated because the LLM evaluation failed.",
                                 "assessment": "not_evaluated",
                             })
@@ -418,6 +448,9 @@ def run_analysis(
                 "methods_extracted": len(methods),
                 "call_graph_methods": len(graph.defined_methods),
                 "call_graph_edges": len(graph.edges),
+                "inferred_callback_edges": sum(
+                    edge.edge_kind == "callback" for edge in graph.edges
+                ),
                 "static_indicator_matches": len(static_indicators),
                 "source_callsites": len(analysis.sources),
                 "transformation_callsites": len(analysis.transformations),
@@ -435,7 +468,8 @@ def run_analysis(
             },
             "analysis_scope": (
                 "Method-level call-graph reachability only; this does not prove register-level "
-                "data flow, runtime execution, or malicious intent."
+                "data flow, runtime execution, or malicious intent. Runnable callback edges "
+                "are statically inferred from Smali patterns and do not prove execution."
             ),
         }
         report = build_analysis_report(

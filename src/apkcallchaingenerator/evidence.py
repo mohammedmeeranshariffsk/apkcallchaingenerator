@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Iterable
+from typing import Iterable, Literal
 
 from apkcallchaingenerator.behaviour_analysis import ApiIndicatorMatch
 from apkcallchaingenerator.candidate_ranking import CandidatePathGroup
@@ -49,6 +49,7 @@ class RouteCallEvidence:
     registers: tuple[str, ...]
     smali_file: str
     line_number: int
+    edge_kind: Literal["direct", "callback"] = "direct"
 
 
 @dataclass(frozen=True)
@@ -230,7 +231,13 @@ def build_candidate_evidence(
     route_edges = {}
     for path in candidate.paths:
         for edge in path.call_edges:
-            key = (edge.caller, edge.target, edge.smali_file, edge.line_number)
+            key = (
+                edge.caller,
+                edge.target,
+                edge.smali_file,
+                edge.line_number,
+                edge.edge_kind,
+            )
             route_edges[key] = RouteCallEvidence(
                 caller=edge.caller,
                 callee=edge.target,
@@ -238,6 +245,7 @@ def build_candidate_evidence(
                 registers=edge.registers,
                 smali_file=edge.smali_file,
                 line_number=edge.line_number,
+                edge_kind=edge.edge_kind,
             )
     route_calls = tuple(sorted(
         route_edges.values(),

@@ -8,6 +8,7 @@ from pathlib import Path
 
 
 _CLASS_RE = re.compile(r"^\s*\.class\s+(?:[\w-]+\s+)*(L[^;]+;)\s*$")
+_IMPLEMENTS_RE = re.compile(r"^\s*\.implements\s+(L[^;]+;)\s*$")
 _METHOD_RE = re.compile(
     r"^\s*\.method\s+(?P<flags>.*?)\s+(?P<name>[^\s(]+)(?P<descriptor>\(.*\).+)\s*$"
 )
@@ -56,6 +57,7 @@ class MethodDefinition:
     start_line: int
     invocations: tuple[Invocation, ...]
     instructions: tuple[SmaliInstruction, ...] = field(default_factory=tuple)
+    implemented_interfaces: tuple[str, ...] = field(default_factory=tuple)
 
 
 def _split_registers(value: str) -> tuple[str, ...]:
@@ -71,6 +73,7 @@ def parse_smali_file(path: str | Path, relative_to: str | Path | None = None) ->
         raise SmaliExtractionError(f"Could not read Smali file {source}: {exc}") from exc
 
     class_descriptor: str | None = None
+    implemented_interfaces: list[str] = []
     methods: list[MethodDefinition] = []
     current_method: MethodReference | None = None
     current_flags: tuple[str, ...] = ()
@@ -90,6 +93,10 @@ def parse_smali_file(path: str | Path, relative_to: str | Path | None = None) ->
             continue
 
         if current_method is None:
+            interface_match = _IMPLEMENTS_RE.match(line)
+            if interface_match:
+                implemented_interfaces.append(interface_match.group(1))
+                continue
             method_match = _METHOD_RE.match(line)
             if method_match:
                 if class_descriptor is None:
@@ -116,6 +123,7 @@ def parse_smali_file(path: str | Path, relative_to: str | Path | None = None) ->
                     start_line=current_start,
                     invocations=tuple(current_invocations),
                     instructions=tuple(current_instructions),
+                    implemented_interfaces=tuple(implemented_interfaces),
                 )
             )
             current_method = None

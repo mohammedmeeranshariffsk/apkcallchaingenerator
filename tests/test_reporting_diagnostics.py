@@ -31,3 +31,36 @@ def test_report_keeps_legacy_shape_when_discovery_is_omitted():
         "behaviour_title": "SMS exfiltration",
         "candidates": [],
     }
+
+
+def test_report_preserves_edge_classification_for_candidate_routes():
+    call_edges = [
+        {
+            "kind": "callback",
+            "caller": "Lapp/Entry;->start()V",
+            "callee": "Lapp/Worker;->run()V",
+            "file": "smali/app/Entry.smali",
+            "line": 12,
+        },
+        {
+            "kind": "direct",
+            "caller": "Lapp/Worker;->run()V",
+            "callee": "Lapp/Entry;->send()V",
+            "file": "smali/app/Worker.smali",
+            "line": 8,
+        },
+    ]
+
+    report = build_analysis_report(
+        behaviour_title="SMS exfiltration",
+        candidates=[
+            {
+                "call_chain": ["Lapp/Entry;->start()V"],
+                "call_edges": call_edges,
+                "summary": "Static candidate",
+                "assessment": "inconclusive",
+            }
+        ],
+    )
+
+    assert report["candidates"][0]["call_edges"] == call_edges

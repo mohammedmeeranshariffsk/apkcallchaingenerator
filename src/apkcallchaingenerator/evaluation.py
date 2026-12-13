@@ -97,8 +97,13 @@ def _evidence_prompt(evidence: CandidateEvidence) -> tuple[str, set[str]]:
         evidence_id = f"C{index}"
         valid_ids.add(evidence_id)
         caller, callee = item["caller"], item["callee"]
+        relationship = (
+            "INFERRED CALLBACK DISPATCH (static Smali inference)"
+            if item["edge_kind"] == "callback"
+            else "DIRECT INTERNAL CALL"
+        )
         blocks.append(
-            f"[{evidence_id}] INTERNAL CALL "
+            f"[{evidence_id}] {relationship} "
             f"{caller['class_descriptor']}->{caller['name']}"
             f"{caller['descriptor']} -> {callee['class_descriptor']}"
             f"->{callee['name']}{callee['descriptor']} "
