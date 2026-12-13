@@ -7,15 +7,19 @@ from pathlib import Path
 from apkcallchaingenerator.decompilation.archive_compat import prepare_apk_archive
 
 
-def _set_encryption_flag_on_first_entry(path: Path) -> None:
+def _set_encryption_flag_on_first_entry(
+    path: Path, *, local: bool = True, central: bool = True
+) -> None:
     data = bytearray(path.read_bytes())
-    local = data.find(bytes.fromhex("504b0304"))
-    central = data.find(bytes.fromhex("504b0102"))
-    assert local >= 0 and central >= 0
-    local_flags = struct.unpack_from("<H", data, local + 6)[0]
-    central_flags = struct.unpack_from("<H", data, central + 8)[0]
-    struct.pack_into("<H", data, local + 6, local_flags | 1)
-    struct.pack_into("<H", data, central + 8, central_flags | 1)
+    local_offset = data.find(bytes.fromhex("504b0304"))
+    central_offset = data.find(bytes.fromhex("504b0102"))
+    assert local_offset >= 0 and central_offset >= 0
+    if local:
+        flags = struct.unpack_from("<H", data, local_offset + 6)[0]
+        struct.pack_into("<H", data, local_offset + 6, flags | 1)
+    if central:
+        flags = struct.unpack_from("<H", data, central_offset + 8)[0]
+        struct.pack_into("<H", data, central_offset + 8, flags | 1)
     path.write_bytes(data)
 
 
@@ -67,4 +71,37 @@ def test_incompatible_asset_path_is_remapped_and_preserved(tmp_path: Path) -> No
     with zipfile.ZipFile(result.apk_path) as archive:
         assert archive.read("classes.dex") == b"dex payload"
         assert archive.read(prepared_name) == payload
+        assert archive.testzip() is None
+
+
+
+def test_central_only_encryption_flag_is_verified_and_cleared(tmp_path: Path) -> None:
+    apk = tmp_path / "central_flagged.apk"
+    payload = b"central directory flag mismatch" * 30
+    with zipfile.ZipFile(apk, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("AndroidManifest.xml", payload)
+    _set_encryption_flag_on_first_entry(apk, local=False, central=True)
+
+    result = prepare_apk_archive(apk, tmp_path / "prepared")
+
+    assert result.changed is True
+    assert result.cleared_encryption_flags == ("AndroidManifest.xml",)
+    with zipfile.ZipFile(result.apk_path) as archive:
+        assert archive.read("AndroidManifest.xml") == payload
+        assert archive.testzip() is None
+
+
+def test_local_only_encryption_flag_is_verified_and_cleared(tmp_path: Path) -> None:
+    apk = tmp_path / "local_flagged.apk"
+    payload = b"local file header flag mismatch" * 30
+    with zipfile.ZipFile(apk, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("AndroidManifest.xml", payload)
+    _set_encryption_flag_on_first_entry(apk, local=True, central=False)
+
+    result = prepare_apk_archive(apk, tmp_path / "prepared")
+
+    assert result.changed is True
+    assert result.cleared_encryption_flags == ("AndroidManifest.xml",)
+    with zipfile.ZipFile(result.apk_path) as archive:
+        assert archive.read("AndroidManifest.xml") == payload
         assert archive.testzip() is None
