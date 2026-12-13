@@ -60,8 +60,6 @@ def _decode_flagged_entry(archive: zipfile.ZipFile, info: zipfile.ZipInfo) -> by
     accepts the entry only if the raw stored/DEFLATE payload independently
     decodes to the exact declared size and CRC.
     """
-    with archive.fp as _unused:
-        pass
     archive.fp.seek(info.header_offset)
     header = archive.fp.read(_LOCAL_HEADER.size)
     if len(header) != _LOCAL_HEADER.size:
