@@ -77,7 +77,7 @@ def decompile_apk_with_result(
         progress_callback(
             "Prepared a verified APK compatibility copy "
             f"(cleared {len(preparation.cleared_encryption_flags)} verified encryption flags; "
-            f"omitted {len(preparation.omitted_asset_paths)} incompatible asset paths)."
+            f"remapped {len(preparation.remapped_asset_paths)} incompatible asset paths)."
         )
 
     base_command = [
