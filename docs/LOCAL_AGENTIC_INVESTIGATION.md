@@ -1,0 +1,60 @@
+# Local agentic investigation (llama.cpp)
+
+This first implementation adds a bounded, read-only investigation loop backed by
+a local OpenAI-compatible llama.cpp server. It is intentionally separate from
+the existing Gemini candidate-evaluation pipeline.
+
+## Start llama.cpp
+
+After downloading Qwen2.5-Coder-7B-Instruct Q4_K_M, start the server. Replace
+the model path with the location of the downloaded GGUF shard:
+
+```powershell
+llama-server -m "C:\\models\\qwen2.5-coder-7b-instruct-q4_k_m-00001-of-00002.gguf" `
+  -c 4096 -ngl 99 -t 2 --host 127.0.0.1 --port 8080
+```
+
+The server exposes an OpenAI-compatible endpoint at
+`http://127.0.0.1:8080/v1`. Keep the server running while analysing an APK.
+If your downloaded filenames differ, use the exact first shard filename.
+
+## Run the local investigator
+
+Install the project in the existing Python environment as usual, then run:
+
+```powershell
+python -m apkcallchaingenerator "C:\\path\\to\\sample.apk" `
+  --local-agentic `
+  --behaviour dynamic_code_loading `
+  --hypothesis "The application extracts an embedded asset and prepares it for dynamic code loading." `
+  --local-base-url http://127.0.0.1:8080/v1 `
+  --investigation-rounds 8 `
+  --max-tool-calls 24 `
+  --output "build\\reports\\local-investigation.json"
+```
+
+The agent currently has five allow-listed tools:
+
+- `search_methods`: search method signatures and Smali bodies.
+- `get_method`: retrieve one complete, bounded method body.
+- `find_callers`: find direct and statically inferred callers.
+- `find_callees`: inspect a method's outgoing call edges.
+- `search_api_calls`: locate invocations by API descriptor substring.
+
+Every tool result receives an evidence ID. The final JSON includes the evidence
+ledger, referenced IDs, missing evidence, limitations, model label, and round
+count. Unknown evidence references are rejected.
+
+## Scope and limitations
+
+- The investigator operates on decoded Smali and the existing method call graph.
+- The APK is never executed by the agent.
+- The initial toolset does not yet perform register-level data-flow, string
+  deobfuscation, reflection resolution, asset extraction correlation, or manifest
+  inspection. Those are planned deterministic tools, not capabilities to assume.
+- A `supported` result means that the cited static evidence supports the stated
+  claim. It does not prove successful runtime loading or execution.
+- Treat model output as analyst assistance. Validate the evidence and conclusions.
+
+The investigation loop is bounded by `--investigation-rounds` and
+`--max-tool-calls`; tool results and method bodies are also size-limited.
