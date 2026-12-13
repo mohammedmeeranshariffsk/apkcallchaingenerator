@@ -57,13 +57,8 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def _decode_flagged_entry(archive: zipfile.ZipFile, info: zipfile.ZipInfo) -> bytes:
-    """Decode a flagged entry from its raw ZIP payload and verify its CRC.
-
-    This deliberately does not assume that the encryption bit is false. It
-    accepts the entry only if the raw stored/DEFLATE payload independently
-    decodes to the exact declared size and CRC.
-    """
+def _local_header(archive: zipfile.ZipFile, info: zipfile.ZipInfo) -> tuple[int, int, int, int]:
+    """Return local flags, method, filename length and extra length."""
     archive.fp.seek(info.header_offset)
     header = archive.fp.read(_LOCAL_HEADER.size)
     if len(header) != _LOCAL_HEADER.size:
@@ -75,15 +70,26 @@ def _decode_flagged_entry(archive: zipfile.ZipFile, info: zipfile.ZipInfo) -> by
         raise ApkArchivePreparationError(
             f"Invalid local ZIP header for entry {info.filename!r}."
         )
-    local_flags, method = fields[2], fields[3]
-    name_length, extra_length = fields[-2], fields[-1]
+    return fields[2], fields[3], fields[-2], fields[-1]
+
+
+def _entry_has_encryption_flag(
+    archive: zipfile.ZipFile, info: zipfile.ZipInfo
+) -> bool:
+    local_flags, _, _, _ = _local_header(archive, info)
+    return bool((info.flag_bits | local_flags) & 0x0001)
+
+
+def _decode_flagged_entry(archive: zipfile.ZipFile, info: zipfile.ZipInfo) -> bytes:
+    """Decode raw STORE/DEFLATE data, ignoring only the disputed encryption bit.
+
+    Either ZIP header may carry the flag. The payload is accepted only when
+    it independently decompresses and matches the central-directory size/CRC.
+    """
+    _, method, name_length, extra_length = _local_header(archive, info)
     if method != info.compress_type:
         raise ApkArchivePreparationError(
             f"Compression method mismatch for entry {info.filename!r}."
-        )
-    if local_flags & 0x0001 == 0:
-        raise ApkArchivePreparationError(
-            f"Central/local encryption flags disagree for entry {info.filename!r}."
         )
     archive.fp.seek(info.header_offset + _LOCAL_HEADER.size + name_length + extra_length)
     compressed = archive.fp.read(info.compress_size)
@@ -95,7 +101,10 @@ def _decode_flagged_entry(archive: zipfile.ZipFile, info: zipfile.ZipInfo) -> by
         if method == zipfile.ZIP_STORED:
             data = compressed
         elif method == zipfile.ZIP_DEFLATED:
-            data = zlib.decompress(compressed, -zlib.MAX_WBITS)
+            decoder = zlib.decompressobj(-zlib.MAX_WBITS)
+            data = decoder.decompress(compressed) + decoder.flush()
+            if not decoder.eof or decoder.unused_data or decoder.unconsumed_tail:
+                raise zlib.error("incomplete or trailing DEFLATE payload")
         else:
             raise ApkArchivePreparationError(
                 f"Cannot safely validate flagged entry {info.filename!r}: "
@@ -168,7 +177,10 @@ def prepare_apk_archive(
 
     with archive:
         infos = archive.infolist()
-        encrypted = [item.filename for item in infos if item.flag_bits & 0x0001]
+        encrypted = [
+            item.filename for item in infos
+            if _entry_has_encryption_flag(archive, item)
+        ]
         unsafe_assets = [
             item.filename for item in infos
             if item.filename.lower().startswith("assets/")
