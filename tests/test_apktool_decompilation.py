@@ -7,6 +7,7 @@ from apkcallchaingenerator.configuration import ToolPaths
 from apkcallchaingenerator.decompilation import (
     ApkDecompilationError,
     decompile_apk,
+    decompile_apk_with_result,
 )
 
 
@@ -19,6 +20,12 @@ def make_inputs(tmp_path: Path):
     return apk, ToolPaths(apktool), output
 
 
+def create_smali(output: Path):
+    smali = output / "smali" / "com" / "example"
+    smali.mkdir(parents=True)
+    (smali / "Main.smali").write_text(".class public Lcom/example/Main;\n", encoding="utf-8")
+
+
 def test_runs_apktool_and_returns_output_directory(tmp_path, monkeypatch):
     apk, paths, output = make_inputs(tmp_path)
     captured = {}
@@ -26,7 +33,7 @@ def test_runs_apktool_and_returns_output_directory(tmp_path, monkeypatch):
     def fake_run(command, **kwargs):
         captured["command"] = command
         captured["kwargs"] = kwargs
-        output.mkdir()
+        create_smali(output)
         return subprocess.CompletedProcess(command, 0, "", "")
 
     monkeypatch.setattr(subprocess, "run", fake_run)
@@ -40,6 +47,61 @@ def test_runs_apktool_and_returns_output_directory(tmp_path, monkeypatch):
     assert captured["kwargs"]["check"] is True
     assert captured["kwargs"]["capture_output"] is True
     assert captured["kwargs"]["text"] is True
+
+
+def test_reports_full_decode_result_when_normal_decode_succeeds(tmp_path, monkeypatch):
+    apk, paths, output = make_inputs(tmp_path)
+
+    def fake_run(command, **kwargs):
+        create_smali(output)
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    result = decompile_apk_with_result(apk, paths, output)
+
+    assert result.output_dir == output.resolve()
+    assert result.resource_decoding == "full"
+    assert result.fallback_used is False
+    assert result.primary_error is None
+
+
+def test_retries_without_resources_after_normal_decode_failure(tmp_path, monkeypatch):
+    apk, paths, output = make_inputs(tmp_path)
+    commands = []
+
+    def fake_run(command, **kwargs):
+        commands.append(command)
+        if len(commands) == 1:
+            output.mkdir()
+            raise subprocess.CalledProcessError(1, command, stderr="resource table failed")
+        assert command[4] == "-r"
+        create_smali(output)
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    result = decompile_apk_with_result(apk, paths, output)
+
+    assert len(commands) == 2
+    assert result.output_dir == output.resolve()
+    assert result.resource_decoding == "skipped"
+    assert result.fallback_used is True
+    assert "resource table failed" in result.primary_error
+
+
+def test_reports_both_decode_failures(tmp_path, monkeypatch):
+    apk, paths, output = make_inputs(tmp_path)
+    calls = 0
+
+    def fake_run(command, **kwargs):
+        nonlocal calls
+        calls += 1
+        raise subprocess.CalledProcessError(
+            1, command, stderr=f"decode attempt {calls} failed"
+        )
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    with pytest.raises(ApkDecompilationError, match="failed both normal and resource-free"):
+        decompile_apk_with_result(apk, paths, output)
 
 
 def test_rejects_missing_apk(tmp_path):
@@ -74,23 +136,17 @@ def test_reports_java_not_found(tmp_path, monkeypatch):
         decompile_apk(apk, paths, output)
 
 
-def test_reports_apktool_failure(tmp_path, monkeypatch):
+def test_requires_smali_output_after_both_commands_succeed(tmp_path, monkeypatch):
     apk, paths, output = make_inputs(tmp_path)
+    calls = 0
 
     def fake_run(command, **kwargs):
-        raise subprocess.CalledProcessError(1, command, stderr="decode failed")
+        nonlocal calls
+        calls += 1
+        output.mkdir(exist_ok=True)
+        return subprocess.CompletedProcess(command, 0, "", "")
 
     monkeypatch.setattr(subprocess, "run", fake_run)
-    with pytest.raises(ApkDecompilationError, match="decode failed"):
+    with pytest.raises(ApkDecompilationError, match="produced no Smali source files"):
         decompile_apk(apk, paths, output)
-
-
-def test_requires_output_directory_after_success(tmp_path, monkeypatch):
-    apk, paths, output = make_inputs(tmp_path)
-    monkeypatch.setattr(
-        subprocess,
-        "run",
-        lambda command, **kwargs: subprocess.CompletedProcess(command, 0, "", ""),
-    )
-    with pytest.raises(ApkDecompilationError, match="output directory was not created"):
-        decompile_apk(apk, paths, output)
+    assert calls == 2

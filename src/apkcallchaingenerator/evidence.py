@@ -8,11 +8,12 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Iterable
+from typing import Iterable, Literal
 
 from apkcallchaingenerator.behaviour_analysis import ApiIndicatorMatch
 from apkcallchaingenerator.candidate_ranking import CandidatePathGroup
 from apkcallchaingenerator.smali.parser import MethodDefinition, MethodReference
+from apkcallchaingenerator.static_indicators import StaticIndicatorMatch
 
 
 class EvidenceExtractionError(ValueError):
@@ -48,6 +49,7 @@ class RouteCallEvidence:
     registers: tuple[str, ...]
     smali_file: str
     line_number: int
+    edge_kind: Literal["direct", "callback"] = "direct"
 
 
 @dataclass(frozen=True)
@@ -60,7 +62,8 @@ class CandidateEvidence:
     route_calls: tuple[RouteCallEvidence, ...]
     total_characters: int
     truncated: bool
-    evidence_scope: str = "static_smali_source"
+    static_indicators: tuple[StaticIndicatorMatch, ...] = ()
+    evidence_scope: str = "static_smali_source_and_package_indicators"
 
 
 def _method_key(method: MethodReference) -> tuple[str, str, str]:
@@ -152,6 +155,7 @@ def build_candidate_evidence(
     behaviour_key: str,
     max_method_chars: int = 12_000,
     max_total_chars: int = 40_000,
+    static_indicators: Iterable[StaticIndicatorMatch] = (),
 ) -> CandidateEvidence:
     """Extract bounded source code and callsite metadata for one ranked route.
 
@@ -227,7 +231,13 @@ def build_candidate_evidence(
     route_edges = {}
     for path in candidate.paths:
         for edge in path.call_edges:
-            key = (edge.caller, edge.target, edge.smali_file, edge.line_number)
+            key = (
+                edge.caller,
+                edge.target,
+                edge.smali_file,
+                edge.line_number,
+                edge.edge_kind,
+            )
             route_edges[key] = RouteCallEvidence(
                 caller=edge.caller,
                 callee=edge.target,
@@ -235,6 +245,7 @@ def build_candidate_evidence(
                 registers=edge.registers,
                 smali_file=edge.smali_file,
                 line_number=edge.line_number,
+                edge_kind=edge.edge_kind,
             )
     route_calls = tuple(sorted(
         route_edges.values(),
@@ -244,6 +255,7 @@ def build_candidate_evidence(
         ),
     ))
 
+    static_matches = tuple(static_indicators)
     return CandidateEvidence(
         behaviour_key=behaviour_key,
         rank=candidate.rank,
@@ -253,6 +265,12 @@ def build_candidate_evidence(
         route_calls=route_calls,
         total_characters=sum(len(item.code) for item in method_evidence),
         truncated=any_truncated,
+        static_indicators=static_matches,
+        evidence_scope=(
+            "static_smali_source_and_package_indicators"
+            if static_matches
+            else "static_smali_source"
+        ),
     )
 
 
