@@ -711,3 +711,75 @@ behaviours:
         - "email"
         - "http://"
         - "https://"
+
+  dynamic_code_loading:
+    title: Dynamic code loading and secondary payload loading
+    description: >
+      Identifies applications that obtain executable code or payloads from
+      assets, local files, or remote sources and load them at runtime. Review
+      the origin and integrity of the bytes, extraction and decryption steps,
+      temporary file handling, class-loader construction and the classes
+      subsequently invoked. Dynamic loading is also used by legitimate
+      frameworks and does not by itself establish maliciousness or prove
+      that a payload executed.
+    sources:
+      apis:
+        - class: Landroid/content/res/AssetManager;
+          methods: [open, openFd]
+        - class: Ljava/io/FileInputStream;
+          methods: [<init>, read]
+        - class: Ljava/net/URLConnection;
+          methods: [getInputStream]
+        - class: Ljava/net/HttpURLConnection;
+          methods: [getInputStream]
+        - class: Lokhttp3/ResponseBody;
+          methods: [bytes, byteStream, byteString]
+        - class: Ljava/io/InputStream;
+          methods: [read]
+    transformations:
+      apis:
+        - class: Ljavax/crypto/Cipher;
+          methods: [doFinal]
+        - class: Landroid/util/Base64;
+          methods: [decode]
+        - class: Ljava/util/zip/Inflater;
+          methods: [inflate]
+        - class: Ljava/util/zip/ZipInputStream;
+          methods: [getNextEntry, read]
+        - class: Ljava/util/zip/GZIPInputStream;
+          methods: [<init>, read]
+        - class: Ljava/io/FileOutputStream;
+          methods: [<init>, write, close]
+    sinks:
+      apis:
+        - class: Ldalvik/system/DexClassLoader;
+          methods: [<init>]
+        - class: Ldalvik/system/InMemoryDexClassLoader;
+          methods: [<init>]
+        - class: Ldalvik/system/PathClassLoader;
+          methods: [<init>]
+        - class: Ldalvik/system/DexFile;
+          methods: [loadDex, loadClass]
+        - class: Ljava/lang/ClassLoader;
+          methods: [defineClass]
+    supporting_indicators:
+      strings:
+        - ".dex"
+        - ".jar"
+        - ".apk"
+        - "classes.dex"
+        - "DexClassLoader"
+        - "InMemoryDexClassLoader"
+        - "PathClassLoader"
+        - "DexFile"
+        - "payload"
+        - "secondary_dex"
+      apis:
+        - class: Ljava/lang/ClassLoader;
+          methods: [loadClass, findClass]
+        - class: Ljava/lang/reflect/Method;
+          methods: [invoke]
+        - class: Ljava/lang/System;
+          methods: [load, loadLibrary]
+        - class: Landroid/content/Context;
+          methods: [getCodeCacheDir, getFilesDir, getDir]
