@@ -23,10 +23,21 @@ behaviours:
         - "content://sms/sent"
         - "content://sms/draft"
         - "content://sms/outbox"
+        - "content://mms"
+        - "content://mms/inbox"
+        - "content://mms/sent"
         - "android.provider.Telephony.SMS_RECEIVED"
       apis:
         - class: Landroid/telephony/SmsMessage;
           methods: [createFromPdu, getMessageBody, getOriginatingAddress, getDisplayMessageBody]
+        - class: Landroid/telephony/SmsManager;
+          methods: [getAllMessagesFromIcc]
+        # ContentResolver.query and Cursor reads are generic APIs. They are
+        # source indicators only when the query targets an SMS/MMS provider.
+        - class: Landroid/content/ContentResolver;
+          methods: [query]
+        - class: Landroid/database/Cursor;
+          methods: [moveToNext, getString, getColumnIndex, getColumnIndexOrThrow]
     transformations:
       apis:
         - class: Landroid/util/Base64;
@@ -65,8 +76,6 @@ behaviours:
         # These generic APIs are contextual evidence only. In particular,
         # ContentResolver.query must be tied to an SMS provider URI before
         # it can be treated as an SMS-reading source.
-        - class: Landroid/content/ContentResolver;
-          methods: [query]
         - class: Landroid/provider/Telephony$Sms;
           methods: [getDefaultSmsPackage]
         - class: Landroid/content/BroadcastReceiver;
