@@ -26,6 +26,7 @@ class ArchivePreparationResult:
     cleared_encryption_flags: tuple[str, ...] = ()
     omitted_asset_paths: tuple[str, ...] = ()
     removed_signature_entries: tuple[str, ...] = ()
+    warning: str | None = None
 
     def to_dict(self) -> dict:
         result = asdict(self)
@@ -156,7 +157,12 @@ def prepare_apk_archive(
     try:
         archive = zipfile.ZipFile(source, "r")
     except (OSError, zipfile.BadZipFile) as exc:
-        raise ApkArchivePreparationError(f"APK is not a readable ZIP archive: {exc}") from exc
+        # Keep the historical Apktool path for malformed/placeholder inputs;
+        # Apktool remains responsible for producing its established decode error.
+        return ArchivePreparationResult(
+            source, False, original_hash, original_hash,
+            warning=f"ZIP preflight unavailable; original APK passed to Apktool: {exc}",
+        )
 
     with archive:
         infos = archive.infolist()
