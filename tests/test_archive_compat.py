@@ -105,3 +105,70 @@ def test_local_only_encryption_flag_is_verified_and_cleared(tmp_path: Path) -> N
     with zipfile.ZipFile(result.apk_path) as archive:
         assert archive.read("AndroidManifest.xml") == payload
         assert archive.testzip() is None
+
+
+
+def _rewrite_first_entry_compression_method(path: Path, method: int) -> None:
+    data = bytearray(path.read_bytes())
+    local_offset = data.find(bytes.fromhex("504b0304"))
+    central_offset = data.find(bytes.fromhex("504b0102"))
+    assert local_offset >= 0 and central_offset >= 0
+    struct.pack_into("<H", data, local_offset + 8, method)
+    struct.pack_into("<H", data, central_offset + 10, method)
+    path.write_bytes(data)
+
+
+def test_unknown_compression_method_with_deflate_payload_is_repaired(tmp_path: Path) -> None:
+    apk = tmp_path / "unknown_method.apk"
+    payload = b"anti-analysis compression metadata" * 100
+    with zipfile.ZipFile(apk, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("AndroidManifest.xml", payload)
+    _rewrite_first_entry_compression_method(apk, 28718)
+
+    result = prepare_apk_archive(apk, tmp_path / "prepared")
+
+    assert result.changed is True
+    assert result.repaired_compression_methods == (
+        ("AndroidManifest.xml", 28718, "DEFLATE"),
+    )
+    assert apk.exists()
+    with zipfile.ZipFile(result.apk_path) as archive:
+        assert archive.getinfo("AndroidManifest.xml").compress_type == zipfile.ZIP_DEFLATED
+        assert archive.read("AndroidManifest.xml") == payload
+        assert archive.testzip() is None
+
+
+def test_unknown_compression_method_with_stored_payload_is_repaired(tmp_path: Path) -> None:
+    apk = tmp_path / "unknown_stored.apk"
+    payload = b"plain stored manifest payload"
+    with zipfile.ZipFile(apk, "w", compression=zipfile.ZIP_STORED) as archive:
+        archive.writestr("AndroidManifest.xml", payload)
+    _rewrite_first_entry_compression_method(apk, 28718)
+
+    result = prepare_apk_archive(apk, tmp_path / "prepared")
+
+    assert result.repaired_compression_methods == (
+        ("AndroidManifest.xml", 28718, "STORE"),
+    )
+    with zipfile.ZipFile(result.apk_path) as archive:
+        assert archive.read("AndroidManifest.xml") == payload
+
+
+def test_unknown_compression_method_with_unverifiable_payload_fails_safely(tmp_path: Path) -> None:
+    apk = tmp_path / "unknown_invalid.apk"
+    payload = b"not a valid raw deflate stream"
+    with zipfile.ZipFile(apk, "w", compression=zipfile.ZIP_STORED) as archive:
+        archive.writestr("AndroidManifest.xml", payload)
+    _rewrite_first_entry_compression_method(apk, 28718)
+    # Make the declared CRC impossible to satisfy without changing the payload.
+    data = bytearray(apk.read_bytes())
+    central_offset = data.find(bytes.fromhex("504b0102"))
+    struct.pack_into("<I", data, central_offset + 16, 0x12345678)
+    apk.write_bytes(data)
+
+    import pytest
+    from apkcallchaingenerator.decompilation.archive_compat import ApkArchivePreparationError
+
+    with pytest.raises(ApkArchivePreparationError, match="not verifiable as STORE or DEFLATE"):
+        prepare_apk_archive(apk, tmp_path / "prepared")
+    assert apk.exists()

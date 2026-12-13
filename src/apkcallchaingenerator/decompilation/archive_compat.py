@@ -27,18 +27,20 @@ class ArchivePreparationResult:
     remapped_asset_paths: tuple[tuple[str, str], ...] = ()
     removed_signature_entries: tuple[str, ...] = ()
     warning: str | None = None
+    repaired_compression_methods: tuple[tuple[str, int, str], ...] = ()
 
     def to_dict(self) -> dict:
         result = asdict(self)
         result["apk_path"] = str(self.apk_path)
-        for key in (
-            "cleared_encryption_flags",
-            "removed_signature_entries",
-        ):
+        for key in ("cleared_encryption_flags", "removed_signature_entries"):
             result[key] = list(result[key])
         result["remapped_asset_paths"] = [
             {"original": original, "prepared": prepared}
             for original, prepared in self.remapped_asset_paths
+        ]
+        result["repaired_compression_methods"] = [
+            {"entry": name, "declared_method": method, "detected_encoding": encoding}
+            for name, method, encoding in self.repaired_compression_methods
         ]
         return result
 
@@ -47,6 +49,7 @@ _LOCAL_HEADER = struct.Struct("<IHHHHHIIIHH")
 _LOCAL_FILE_HEADER_SIGNATURE = 0x04034B50
 _MAX_WINDOWS_COMPONENT = 240
 _MAX_WINDOWS_RELATIVE_PATH = 200
+_SUPPORTED_APK_METHODS = {zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED}
 
 
 def _sha256(path: Path) -> str:
@@ -80,47 +83,107 @@ def _entry_has_encryption_flag(
     return bool((info.flag_bits | local_flags) & 0x0001)
 
 
-def _decode_flagged_entry(archive: zipfile.ZipFile, info: zipfile.ZipInfo) -> bytes:
-    """Decode raw STORE/DEFLATE data, ignoring only the disputed encryption bit.
-
-    Either ZIP header may carry the flag. The payload is accepted only when
-    it independently decompresses and matches the central-directory size/CRC.
-    """
-    _, method, name_length, extra_length = _local_header(archive, info)
-    if method != info.compress_type:
-        raise ApkArchivePreparationError(
-            f"Compression method mismatch for entry {info.filename!r}."
-        )
+def _raw_entry_data(archive: zipfile.ZipFile, info: zipfile.ZipInfo) -> bytes:
+    _, _, name_length, extra_length = _local_header(archive, info)
     archive.fp.seek(info.header_offset + _LOCAL_HEADER.size + name_length + extra_length)
     compressed = archive.fp.read(info.compress_size)
     if len(compressed) != info.compress_size:
         raise ApkArchivePreparationError(
             f"Truncated compressed payload for entry {info.filename!r}."
         )
+    return compressed
+
+
+def _verified_payload(info: zipfile.ZipInfo, data: bytes, encoding: str) -> bytes:
+    if len(data) != info.file_size or (zlib.crc32(data) & 0xFFFFFFFF) != info.CRC:
+        raise ApkArchivePreparationError(
+            f"Entry {info.filename!r} failed size/CRC verification while testing {encoding}."
+        )
+    return data
+
+
+def _decode_raw_deflate(compressed: bytes) -> bytes:
+    decoder = zlib.decompressobj(-zlib.MAX_WBITS)
+    data = decoder.decompress(compressed) + decoder.flush()
+    if not decoder.eof or decoder.unused_data or decoder.unconsumed_tail:
+        raise zlib.error("incomplete or trailing DEFLATE payload")
+    return data
+
+
+def _decode_flagged_entry(archive: zipfile.ZipFile, info: zipfile.ZipInfo) -> bytes:
+    """Decode verified STORE/DEFLATE data despite a disputed encryption flag."""
+    _, local_method, _, _ = _local_header(archive, info)
+    if local_method != info.compress_type:
+        raise ApkArchivePreparationError(
+            f"Local/central compression method mismatch for flagged entry {info.filename!r}."
+        )
+    compressed = _raw_entry_data(archive, info)
     try:
-        if method == zipfile.ZIP_STORED:
+        if info.compress_type == zipfile.ZIP_STORED:
             data = compressed
-        elif method == zipfile.ZIP_DEFLATED:
-            decoder = zlib.decompressobj(-zlib.MAX_WBITS)
-            data = decoder.decompress(compressed) + decoder.flush()
-            if not decoder.eof or decoder.unused_data or decoder.unconsumed_tail:
-                raise zlib.error("incomplete or trailing DEFLATE payload")
+        elif info.compress_type == zipfile.ZIP_DEFLATED:
+            data = _decode_raw_deflate(compressed)
         else:
             raise ApkArchivePreparationError(
-                f"Cannot safely validate flagged entry {info.filename!r}: "
-                f"unsupported compression method {method}."
+                f"Cannot safely clear encryption flag for {info.filename!r}: "
+                f"unsupported compression method {info.compress_type}."
             )
     except zlib.error as exc:
         raise ApkArchivePreparationError(
             f"Flagged entry {info.filename!r} is not valid unencrypted "
             "STORE/DEFLATE data; refusing to clear its encryption flag."
         ) from exc
-    if len(data) != info.file_size or (zlib.crc32(data) & 0xFFFFFFFF) != info.CRC:
+    return _verified_payload(info, data, "declared compression method")
+
+
+def _decode_unsupported_method_entry(
+    archive: zipfile.ZipFile, info: zipfile.ZipInfo
+) -> tuple[bytes, str]:
+    """Recover only when raw bytes prove to be STORE or raw DEFLATE.
+
+    APK readers support STORE and DEFLATE. Some hostile APKs put an arbitrary
+    method number in ZIP headers while retaining ordinary STORE/DEFLATE bytes.
+    We never infer from the method number alone: size and CRC must both match.
+    """
+    _, local_method, _, _ = _local_header(archive, info)
+    compressed = _raw_entry_data(archive, info)
+    candidates: list[tuple[bytes, str]] = []
+
+    # Try both actual APK encodings independently of the untrusted method field.
+    if len(compressed) == info.file_size:
+        try:
+            candidates.append((_verified_payload(info, compressed, "STORE"), "STORE"))
+        except ApkArchivePreparationError:
+            pass
+    try:
+        inflated = _decode_raw_deflate(compressed)
+        candidates.append((_verified_payload(info, inflated, "DEFLATE"), "DEFLATE"))
+    except (zlib.error, ApkArchivePreparationError):
+        pass
+
+    # Also allow an explicitly supported Python ZIP codec (e.g. BZIP2/LZMA)
+    # to be decoded and rewritten as an APK-compatible method.
+    if info.compress_type in (zipfile.ZIP_BZIP2, zipfile.ZIP_LZMA):
+        try:
+            decoded = archive.read(info)
+            candidates.append((_verified_payload(info, decoded, "Python ZIP codec"), "ZIP_CODEC"))
+        except (RuntimeError, NotImplementedError, zipfile.BadZipFile, OSError):
+            pass
+
+    unique = {data for data, _ in candidates}
+    if not unique:
         raise ApkArchivePreparationError(
-            f"Flagged entry {info.filename!r} failed size/CRC verification; "
-            "refusing to clear its encryption flag."
+            f"Unsupported ZIP compression method {info.compress_type} for "
+            f"{info.filename!r}; payload is not verifiable as STORE or DEFLATE. "
+            "The entry was not modified."
         )
-    return data
+    if len(unique) != 1:
+        raise ApkArchivePreparationError(
+            f"Ambiguous payload encoding for {info.filename!r}; refusing to rewrite it."
+        )
+    data = next(iter(unique))
+    encoding = next(label for payload, label in candidates if payload == data)
+    return data, encoding
 
 
 def _is_unsafe_asset_path(name: str) -> bool:
@@ -143,6 +206,7 @@ def _is_unsafe_asset_path(name: str) -> bool:
         or len(name) > _MAX_WINDOWS_RELATIVE_PATH
     )
 
+
 def _is_signature_entry(name: str) -> bool:
     upper = name.upper()
     if not upper.startswith("META-INF/"):
@@ -155,12 +219,7 @@ def prepare_apk_archive(
     apk_path: str | Path,
     staging_dir: str | Path,
 ) -> ArchivePreparationResult:
-    """Return the original APK or a verified compatibility copy for Apktool.
-
-    Only overlong/unsafe entries under assets/ are remapped to safe staging
-    names; their bytes are preserved. Unsafe paths elsewhere are fatal. APK signing metadata is removed from a rebuilt
-    copy because ZIP reconstruction invalidates APK signatures.
-    """
+    """Return the original APK or a verified compatibility copy for Apktool."""
     source = Path(apk_path).expanduser().resolve()
     if not source.is_file():
         raise ApkArchivePreparationError(f"APK file not found: {source}")
@@ -168,8 +227,6 @@ def prepare_apk_archive(
     try:
         archive = zipfile.ZipFile(source, "r")
     except (OSError, zipfile.BadZipFile) as exc:
-        # Keep the historical Apktool path for malformed/placeholder inputs;
-        # Apktool remains responsible for producing its established decode error.
         return ArchivePreparationResult(
             source, False, original_hash, original_hash,
             warning=f"ZIP preflight unavailable; original APK passed to Apktool: {exc}",
@@ -180,6 +237,9 @@ def prepare_apk_archive(
         encrypted = [
             item.filename for item in infos
             if _entry_has_encryption_flag(archive, item)
+        ]
+        unsupported_methods = [
+            item for item in infos if item.compress_type not in _SUPPORTED_APK_METHODS
         ]
         unsafe_assets = [
             item.filename for item in infos
@@ -192,11 +252,9 @@ def prepare_apk_archive(
             and _is_unsafe_asset_path(item.filename)
         ]
         signatures = [item.filename for item in infos if _is_signature_entry(item.filename)]
-        needs_rebuild = bool(encrypted or unsafe_assets or unsafe_critical)
+        needs_rebuild = bool(encrypted or unsupported_methods or unsafe_assets or unsafe_critical)
         if not needs_rebuild:
-            return ArchivePreparationResult(
-                source, False, original_hash, original_hash
-            )
+            return ArchivePreparationResult(source, False, original_hash, original_hash)
         if unsafe_critical:
             raise ApkArchivePreparationError(
                 "APK contains Windows-incompatible non-asset paths; refusing to "
@@ -205,6 +263,7 @@ def prepare_apk_archive(
 
         signature_set = set(signatures)
         encrypted_set = set(encrypted)
+        unsupported_by_name = {item.filename: item for item in unsupported_methods}
         unsafe_asset_names = set(unsafe_assets)
         remap_by_offset: dict[int, str] = {}
         remapped_paths: list[tuple[str, str]] = []
@@ -222,6 +281,7 @@ def prepare_apk_archive(
             )
             remap_by_offset[info.header_offset] = safe_name
             remapped_paths.append((info.filename, safe_name))
+
         destination_dir = Path(staging_dir).expanduser().resolve()
         destination_dir.mkdir(parents=True, exist_ok=True)
         destination = destination_dir / f"{source.stem}.prepared.apk"
@@ -231,6 +291,7 @@ def prepare_apk_archive(
         if temporary.exists():
             temporary.unlink()
 
+        repaired_methods: list[tuple[str, int, str]] = []
         try:
             with zipfile.ZipFile(temporary, "w", allowZip64=True) as output:
                 for info in infos:
@@ -241,6 +302,9 @@ def prepare_apk_archive(
                         data = b""
                     elif name in encrypted_set:
                         data = _decode_flagged_entry(archive, info)
+                    elif name in unsupported_by_name:
+                        data, detected_encoding = _decode_unsupported_method_entry(archive, info)
+                        repaired_methods.append((name, info.compress_type, detected_encoding))
                     else:
                         try:
                             data = archive.read(info)
@@ -256,7 +320,13 @@ def prepare_apk_archive(
                         )
                     output_name = remap_by_offset.get(info.header_offset, name)
                     clone = zipfile.ZipInfo(output_name, date_time=info.date_time)
-                    clone.compress_type = info.compress_type
+                    # APKs must use STORE or DEFLATE. Recompress normalized entries
+                    # using DEFLATE; preserve original supported methods otherwise.
+                    clone.compress_type = (
+                        zipfile.ZIP_DEFLATED
+                        if name in unsupported_by_name
+                        else info.compress_type
+                    )
                     clone.comment = info.comment
                     clone.external_attr = info.external_attr
                     clone.internal_attr = info.internal_attr
@@ -283,4 +353,5 @@ def prepare_apk_archive(
         cleared_encryption_flags=tuple(sorted(encrypted)),
         remapped_asset_paths=tuple(remapped_paths),
         removed_signature_entries=tuple(sorted(signatures)),
+        repaired_compression_methods=tuple(repaired_methods),
     )
