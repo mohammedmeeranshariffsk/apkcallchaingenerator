@@ -1,0 +1,128 @@
+{
+  "behaviour_title": "SMS access, interception, manipulation and possible exfiltration",
+  "candidates": [
+    {
+      "call_chain": [
+        "Lcom/mehrafraz/sysupdate/GuardReceiver;->onReceive(Landroid/content/Context;Landroid/content/Intent;)V",
+        "Lcom/mehrafraz/sysupdate/GuardReceiver$1;->run()V",
+        "Lcom/mehrafraz/sysupdate/GuardReceiver;->access$000(Lcom/mehrafraz/sysupdate/GuardReceiver;Ljava/lang/String;)V",
+        "Lcom/mehrafraz/sysupdate/GuardReceiver;->sendToC2(Ljava/lang/String;)V",
+        "Ljava/net/HttpURLConnection;->getOutputStream()Ljava/io/OutputStream;",
+        "Ljava/io/OutputStream;->write([B)V"
+      ],
+      "summary": "Static Smali evidence demonstrates that SMS messages received by the application are parsed for their originating address, body, and timestamp, formatted into a payload string, and subsequently transmitted via an HTTP POST request to an external server.",
+      "assessment": "supported",
+      "call_edges": [
+        {
+          "kind": "callback",
+          "caller": "Lcom/mehrafraz/sysupdate/GuardReceiver;->onReceive(Landroid/content/Context;Landroid/content/Intent;)V",
+          "callee": "Lcom/mehrafraz/sysupdate/GuardReceiver$1;->run()V",
+          "file": "smali/com/mehrafraz/sysupdate/GuardReceiver.smali",
+          "line": 485
+        },
+        {
+          "kind": "direct",
+          "caller": "Lcom/mehrafraz/sysupdate/GuardReceiver$1;->run()V",
+          "callee": "Lcom/mehrafraz/sysupdate/GuardReceiver;->access$000(Lcom/mehrafraz/sysupdate/GuardReceiver;Ljava/lang/String;)V",
+          "file": "smali/com/mehrafraz/sysupdate/GuardReceiver$1.smali",
+          "line": 41
+        },
+        {
+          "kind": "direct",
+          "caller": "Lcom/mehrafraz/sysupdate/GuardReceiver;->access$000(Lcom/mehrafraz/sysupdate/GuardReceiver;Ljava/lang/String;)V",
+          "callee": "Lcom/mehrafraz/sysupdate/GuardReceiver;->sendToC2(Ljava/lang/String;)V",
+          "file": "smali/com/mehrafraz/sysupdate/GuardReceiver.smali",
+          "line": 24
+        }
+      ]
+    }
+  ],
+  "discovery": {
+    "status": "paths_found",
+    "reason": null,
+    "counts": {
+      "methods_extracted": 15,
+      "call_graph_methods": 15,
+      "call_graph_edges": 115,
+      "inferred_callback_edges": 1,
+      "static_indicator_matches": 12,
+      "source_callsites": 3,
+      "transformation_callsites": 0,
+      "sink_callsites": 2,
+      "supporting_callsites": 5,
+      "connected_paths": 6,
+      "ranked_groups": 1,
+      "selected_candidates": 1
+    },
+    "matched_callsites": {
+      "sources": [
+        {
+          "api": "Landroid/telephony/SmsMessage;->createFromPdu([B)Landroid/telephony/SmsMessage;",
+          "caller": "Lcom/mehrafraz/sysupdate/GuardReceiver;->onReceive(Landroid/content/Context;Landroid/content/Intent;)V",
+          "file": "smali/com/mehrafraz/sysupdate/GuardReceiver.smali",
+          "line": 361
+        },
+        {
+          "api": "Landroid/telephony/SmsMessage;->getOriginatingAddress()Ljava/lang/String;",
+          "caller": "Lcom/mehrafraz/sysupdate/GuardReceiver;->onReceive(Landroid/content/Context;Landroid/content/Intent;)V",
+          "file": "smali/com/mehrafraz/sysupdate/GuardReceiver.smali",
+          "line": 365
+        },
+        {
+          "api": "Landroid/telephony/SmsMessage;->getMessageBody()Ljava/lang/String;",
+          "caller": "Lcom/mehrafraz/sysupdate/GuardReceiver;->onReceive(Landroid/content/Context;Landroid/content/Intent;)V",
+          "file": "smali/com/mehrafraz/sysupdate/GuardReceiver.smali",
+          "line": 369
+        }
+      ],
+      "transformations": [],
+      "sinks": [
+        {
+          "api": "Ljava/net/HttpURLConnection;->getOutputStream()Ljava/io/OutputStream;",
+          "caller": "Lcom/mehrafraz/sysupdate/GuardReceiver;->sendToC2(Ljava/lang/String;)V",
+          "file": "smali/com/mehrafraz/sysupdate/GuardReceiver.smali",
+          "line": 193
+        },
+        {
+          "api": "Ljava/io/OutputStream;->write([B)V",
+          "caller": "Lcom/mehrafraz/sysupdate/GuardReceiver;->sendToC2(Ljava/lang/String;)V",
+          "file": "smali/com/mehrafraz/sysupdate/GuardReceiver.smali",
+          "line": 203
+        }
+      ],
+      "supporting": [
+        {
+          "api": "Landroid/content/ContentResolver;->query(Landroid/net/Uri;[Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;Ljava/lang/String;)Landroid/database/Cursor;",
+          "caller": "Lcom/mehrafraz/sysupdate/GuardReceiver;->lookupSender(Landroid/content/ContentResolver;Ljava/lang/String;)Ljava/lang/String;",
+          "file": "smali/com/mehrafraz/sysupdate/GuardReceiver.smali",
+          "line": 67
+        },
+        {
+          "api": "Landroid/content/Intent;->getAction()Ljava/lang/String;",
+          "caller": "Lcom/mehrafraz/sysupdate/GuardReceiver;->onReceive(Landroid/content/Context;Landroid/content/Intent;)V",
+          "file": "smali/com/mehrafraz/sysupdate/GuardReceiver.smali",
+          "line": 310
+        },
+        {
+          "api": "Landroid/content/Intent;->getExtras()Landroid/os/Bundle;",
+          "caller": "Lcom/mehrafraz/sysupdate/GuardReceiver;->onReceive(Landroid/content/Context;Landroid/content/Intent;)V",
+          "file": "smali/com/mehrafraz/sysupdate/GuardReceiver.smali",
+          "line": 326
+        },
+        {
+          "api": "Ljava/net/URL;->openConnection()Ljava/net/URLConnection;",
+          "caller": "Lcom/mehrafraz/sysupdate/GuardReceiver;->sendToC2(Ljava/lang/String;)V",
+          "file": "smali/com/mehrafraz/sysupdate/GuardReceiver.smali",
+          "line": 161
+        },
+        {
+          "api": "Landroid/content/Intent;->getAction()Ljava/lang/String;",
+          "caller": "Lcom/mehrafraz/sysupdate/WakeReceiver;->onReceive(Landroid/content/Context;Landroid/content/Intent;)V",
+          "file": "smali/com/mehrafraz/sysupdate/WakeReceiver.smali",
+          "line": 21
+        }
+      ]
+    },
+    "analysis_scope": "Method-level call-graph reachability only; this does not prove register-level data flow, runtime execution, or malicious intent. Runnable callback edges are statically inferred from Smali patterns and do not prove execution."
+  }
+}

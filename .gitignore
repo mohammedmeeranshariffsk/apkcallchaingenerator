@@ -23,6 +23,7 @@ dist/
 *.aab
 *.dex
 *.smali.bak
+/samples/
 
 # Local secrets and environment configuration
 .env

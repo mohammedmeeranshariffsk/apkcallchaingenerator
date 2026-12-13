@@ -1,0 +1,18 @@
+{
+  "behaviour": "sms_exfiltration",
+  "expected_assessment": "supported",
+  "call_chain": [
+    "Lcom/mehrafraz/sysupdate/GuardReceiver;->onReceive(Landroid/content/Context;Landroid/content/Intent;)V",
+    "Lcom/mehrafraz/sysupdate/GuardReceiver$1;->run()V",
+    "Lcom/mehrafraz/sysupdate/GuardReceiver;->access$000(Lcom/mehrafraz/sysupdate/GuardReceiver;Ljava/lang/String;)V",
+    "Lcom/mehrafraz/sysupdate/GuardReceiver;->sendToC2(Ljava/lang/String;)V",
+    "Ljava/net/HttpURLConnection;->getOutputStream()Ljava/io/OutputStream;",
+    "Ljava/io/OutputStream;->write([B)V"
+  ],
+  "route_edge_kinds": [
+    "callback",
+    "direct",
+    "direct"
+  ],
+  "analysis_scope": "Method-level call-graph reachability only; the inferred Runnable callback does not prove register-level data flow, runtime execution, or malicious intent."
+}
