@@ -33,8 +33,6 @@ behaviours:
           methods: [encode, encodeToString]
         - class: Ljavax/crypto/Cipher;
           methods: [doFinal]
-        - class: Ljava/lang/String;
-          methods: [concat, valueOf]
     sinks:
       permissions:
         - android.permission.SEND_SMS
@@ -230,10 +228,6 @@ behaviours:
       apis:
         - class: Landroid/net/Uri;
           methods: [parse, encode]
-        - class: Ljava/lang/String;
-          methods: [concat, format, valueOf]
-        - class: Ljava/lang/StringBuilder;
-          methods: [append, toString]
         - class: Landroid/net/Uri$Builder;
           methods: [appendPath, appendQueryParameter, build]
     sinks:
@@ -279,10 +273,6 @@ behaviours:
           methods: [getString]
     transformations:
       apis:
-        - class: Ljava/lang/String;
-          methods: [concat, format, valueOf]
-        - class: Ljava/lang/StringBuilder;
-          methods: [append, toString]
     sinks:
       apis:
         - class: Landroid/content/Context;
@@ -323,8 +313,6 @@ behaviours:
           methods: [parse, encode]
         - class: Landroid/content/Intent;
           methods: [setAction, setData, setDataAndType]
-        - class: Ljava/lang/String;
-          methods: [concat, format, valueOf]
     sinks:
       strings:
         - "android.intent.action.VIEW"
