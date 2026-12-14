@@ -261,8 +261,8 @@ def test_get_method_returns_full_body_by_default(tmp_path):
     source = root / methods[0].smali_file
     content = source.read_text(encoding="utf-8")
     content = content.replace(
-        "    return-void\\n",
-        "    const-string v0, \"" + ("Y" * 13_000) + "\"\\n    return-void\\n",
+        "    return-void\n",
+        "    const-string v0, \"" + ("Y" * 13_000) + "\"\n    return-void\n",
         1,
     )
     source.write_text(content, encoding="utf-8")
