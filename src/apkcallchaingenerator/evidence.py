@@ -161,7 +161,7 @@ def build_candidate_evidence(
 
     Method order follows the candidate route. API callsites from every grouped
     source/sink variant and route-local supporting indicator are retained.
-    The total character budget applies to method source code in route order.
+    Character limits are opt-in; by default every candidate method is included in full.
     """
     if max_method_chars is not None and max_method_chars < 1:
         raise ValueError("max_method_chars must be at least 1 when provided.")
