@@ -761,6 +761,10 @@ behaviours:
           methods: [loadDex, loadClass]
         - class: Ljava/lang/ClassLoader;
           methods: [defineClass]
+        # Reflective constructor invocation can instantiate DexClassLoader
+        # without a direct invoke-* reference to its constructor.
+        - class: Ljava/lang/reflect/Constructor;
+          methods: [newInstance]
     supporting_indicators:
       strings:
         - ".dex"
