@@ -1,8 +1,10 @@
 from apkcallchaingenerator.investigation import (
     AgenticInvestigator,
+    LocalLlamaCppClient,
     StaticInvestigationTools,
     investigation_report_to_dict,
 )
+from apkcallchaingenerator.cli import build_parser
 from apkcallchaingenerator.smali import extract_smali_tree
 
 
@@ -226,3 +228,29 @@ def test_agent_records_tool_failure_and_can_recover_with_search(tmp_path):
     assert report.evidence[0]["result"]["found"] is False
     assert report.evidence[1]["tool"] == "search_smali"
     assert report.evidence_references == ("E001", "E002")
+
+
+
+def test_local_llama_client_timeout_is_configurable_and_defaults_to_25_minutes():
+    default_client = LocalLlamaCppClient()
+    configured_client = LocalLlamaCppClient(timeout=1800)
+
+    assert default_client.timeout == 1500
+    assert configured_client.timeout == 1800
+
+
+def test_local_llama_client_rejects_non_positive_timeout():
+    import pytest
+
+    with pytest.raises(ValueError, match="greater than zero"):
+        LocalLlamaCppClient(timeout=0)
+
+
+def test_cli_exposes_local_timeout_and_defaults_to_25_minutes(tmp_path):
+    args = build_parser().parse_args([
+        str(tmp_path / "sample.apk"),
+        "--local-agentic",
+        "--hypothesis", "Inspect dynamic loading",
+    ])
+
+    assert args.local_timeout_seconds == 1500
