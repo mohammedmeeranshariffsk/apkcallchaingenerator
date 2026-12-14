@@ -157,9 +157,9 @@ def test_default_evidence_includes_full_method_bodies_without_implicit_truncatio
     source = root / definitions[0].smali_file
     content = source.read_text(encoding="utf-8")
     content = content.replace(
-        "    return-void\\n.end method",
-        "    const-string v0, \"" + ("X" * 13_000) + "\"\\n"
-        "    return-void\\n.end method",
+        "    return-void\n.end method",
+        "    const-string v0, \"" + ("X" * 13_000) + "\"\n"
+        "    return-void\n.end method",
         1,
     )
     source.write_text(content, encoding="utf-8")
