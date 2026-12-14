@@ -1,4 +1,5 @@
 import pytest
+from dataclasses import replace
 
 from apkcallchaingenerator.callgraph import build_call_graph
 from apkcallchaingenerator.evaluation import CandidateEvaluationError, LocalCandidateEvaluator
@@ -88,7 +89,7 @@ def test_local_evaluator_caps_tools_at_four_per_candidate_and_preserves_graph(tm
     tools.run = counted_run
     evaluator = LocalCandidateEvaluator(FakeClient(), tools, max_tool_calls=4)
     first = evaluator.evaluate(evidence)
-    second = evaluator.evaluate(evidence)
+    second = evaluator.evaluate(replace(evidence, rank=evidence.rank + 1))
 
     assert len(calls) == 8
     assert calls == ["find_callers", "find_callees", "get_method", "search_smali"] * 2
@@ -136,3 +137,41 @@ def test_local_evaluator_rejects_budget_above_four(tmp_path):
 
     with pytest.raises(ValueError, match="between 0 and 4"):
         LocalCandidateEvaluator(object(), tools, max_tool_calls=5)
+
+
+def test_local_candidate_tool_budget_is_not_reset_by_retry(tmp_path):
+    _, definitions, _, _, evidence, tools = _setup(tmp_path)
+    method = f"{definitions[0].method.class_descriptor}->{definitions[0].method.name}{definitions[0].method.descriptor}"
+
+    class FakeClient:
+        model = "fake-gemma"
+
+        def __init__(self):
+            self.responses = [
+                '{"action":"tool","tool":"find_callers","arguments":{"method":"' + method + '"}}',
+                '{"action":"tool","tool":"find_callees","arguments":{"method":"' + method + '"}}',
+                '{"action":"tool","tool":"get_method","arguments":{"method":"' + method + '"}}',
+                '{"action":"tool","tool":"search_smali","arguments":{"query":"Cursor"}}',
+                _final(),
+                _final(),
+            ]
+
+        def complete(self, messages):
+            return self.responses.pop(0)
+
+    calls = []
+    original_run = tools.run
+
+    def counted_run(name, arguments):
+        calls.append(name)
+        return original_run(name, arguments)
+
+    tools.run = counted_run
+    evaluator = LocalCandidateEvaluator(FakeClient(), tools, max_tool_calls=4)
+    first = evaluator.evaluate(evidence)
+    retry = evaluator.evaluate(evidence)
+
+    assert len(calls) == 4
+    assert len(first.investigation_evidence) == 4
+    assert len(retry.investigation_evidence) == 4
+    assert retry.evidence_references == ("M1", "M2")
