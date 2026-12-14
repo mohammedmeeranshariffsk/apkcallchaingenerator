@@ -254,3 +254,26 @@ def test_cli_exposes_local_timeout_and_defaults_to_25_minutes(tmp_path):
     ])
 
     assert args.local_timeout_seconds == 1500
+
+
+def test_get_method_returns_full_body_by_default(tmp_path):
+    root, methods = _fixture(tmp_path)
+    source = root / methods[0].smali_file
+    content = source.read_text(encoding="utf-8")
+    content = content.replace(
+        "    return-void\\n",
+        "    const-string v0, \"" + ("Y" * 13_000) + "\"\\n    return-void\\n",
+        1,
+    )
+    source.write_text(content, encoding="utf-8")
+
+    tools = StaticInvestigationTools(root, methods)
+    method_id = (
+        f"{methods[0].method.class_descriptor}->{methods[0].method.name}"
+        f"{methods[0].method.descriptor}"
+    )
+    result = tools.get_method(method_id)
+
+    assert result["found"] is True
+    assert len(result["code"]) > 12_000
+    assert result["truncated"] is False
