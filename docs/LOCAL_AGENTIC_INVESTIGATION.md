@@ -33,13 +33,13 @@ python -m apkcallchaingenerator "C:\\path\\to\\sample.apk" `
   --output "build\\reports\\local-investigation.json"
 ```
 
-The agent currently has five allow-listed tools:
+The agent provides the following allow-listed tools:
 
 - `search_methods`: search method signatures and Smali bodies.
 - `get_method`: retrieve one complete, bounded method body.
 - `find_callers`: find direct and statically inferred callers.
 - `find_callees`: inspect a method's outgoing call edges.
-- `search_api_calls`: locate invocations by API descriptor substring.
+- `search_api_calls`: locate direct invocation edges by API descriptor substring.\n- `search_smali`: search method bodies for string constants, reflection APIs, and code fragments.\n- `search_assets`: locate decoded APK assets by path/name and report file sizes.\n- `inspect_asset`: inspect bounded UTF-8 text assets; binary or oversized assets are metadata-only.
 
 Every tool result receives an evidence ID. The final JSON includes the evidence
 ledger, referenced IDs, missing evidence, limitations, model label, and round
