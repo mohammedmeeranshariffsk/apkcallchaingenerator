@@ -105,7 +105,7 @@ class StaticInvestigationTools:
         methods: Iterable[MethodDefinition],
         graph: CallGraph | None = None,
         *,
-        max_method_chars: int = 12_000,
+        max_method_chars: int | None = None,
     ) -> None:
         self.root = Path(smali_root).resolve()
         if not self.root.is_dir():
@@ -177,8 +177,8 @@ class StaticInvestigationTools:
         return {
             "found": True, "method": _method_id(definition.method),
             "file": definition.smali_file, "start_line": definition.start_line,
-            "code": code[:self.max_method_chars],
-            "truncated": len(code) > self.max_method_chars,
+            "code": code if self.max_method_chars is None else code[:self.max_method_chars],
+            "truncated": self.max_method_chars is not None and len(code) > self.max_method_chars,
         }
 
     def search_smali(self, query: str, limit: int = 40) -> dict[str, Any]:
