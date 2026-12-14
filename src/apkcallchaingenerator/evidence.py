@@ -153,8 +153,8 @@ def build_candidate_evidence(
     candidate: CandidatePathGroup,
     *,
     behaviour_key: str,
-    max_method_chars: int = 12_000,
-    max_total_chars: int = 40_000,
+    max_method_chars: int | None = None,
+    max_total_chars: int | None = None,
     static_indicators: Iterable[StaticIndicatorMatch] = (),
 ) -> CandidateEvidence:
     """Extract bounded source code and callsite metadata for one ranked route.
@@ -163,10 +163,10 @@ def build_candidate_evidence(
     source/sink variant and route-local supporting indicator are retained.
     The total character budget applies to method source code in route order.
     """
-    if max_method_chars < 1:
-        raise ValueError("max_method_chars must be at least 1.")
-    if max_total_chars < 1:
-        raise ValueError("max_total_chars must be at least 1.")
+    if max_method_chars is not None and max_method_chars < 1:
+        raise ValueError("max_method_chars must be at least 1 when provided.")
+    if max_total_chars is not None and max_total_chars < 1:
+        raise ValueError("max_total_chars must be at least 1 when provided.")
     if not behaviour_key.strip():
         raise ValueError("behaviour_key must be a non-empty string.")
 
@@ -191,8 +191,12 @@ def build_candidate_evidence(
             )
 
         source, end_line = _read_method_source(root, definition, cache)
-        method_limit = min(max_method_chars, remaining)
-        bounded, was_truncated = _bounded_text(source, method_limit)
+        method_limit = max_method_chars
+        if remaining is not None:
+            method_limit = remaining if method_limit is None else min(method_limit, remaining)
+        bounded, was_truncated = (
+            (source, False) if method_limit is None else _bounded_text(source, method_limit)
+        )
         method_evidence.append(MethodCodeEvidence(
             method=method,
             smali_file=definition.smali_file,
@@ -201,9 +205,10 @@ def build_candidate_evidence(
             code=bounded,
             truncated=was_truncated,
         ))
-        remaining -= len(bounded)
+        if remaining is not None:
+            remaining -= len(bounded)
         any_truncated = any_truncated or was_truncated
-        if remaining <= 0:
+        if remaining is not None and remaining <= 0:
             if len(method_evidence) < len(candidate.methods):
                 any_truncated = True
             break
