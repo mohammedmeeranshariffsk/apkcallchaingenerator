@@ -349,7 +349,7 @@ class AgenticInvestigator:
             "search_assets(query: string, limit?: integer); "
             "inspect_asset(asset_path: string). "
             "Use these exact parameter names. Validate that get_method returns the exact requested method signature. If it fails or mismatches, discard the result and recover with search_methods/search_smali. For reflection, search Class.getMethod/getDeclaredMethod, Method.invoke, Constructor.newInstance, and related string constants; reflective targets may not appear as direct call graph edges. Use search_assets and inspect_asset for decoded assets. To investigate: "
-            '{"action":"tool","tool":"search_methods|get_method|find_callers|find_callees|search_api_calls",'
+            '{"action":"tool","tool":"search_methods|get_method|find_callers|find_callees|search_api_calls|search_smali|search_assets|inspect_asset",'
             '"arguments":{...},"reason":"..."}. To finish: '
             '{"action":"final","assessment":"supported|inconclusive|not_supported",'
             '"summary":"...","reasoning":"...","evidence_references":["E001"],'
