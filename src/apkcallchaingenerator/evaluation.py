@@ -339,8 +339,8 @@ class LocalCandidateEvaluator:
         )
         messages = [
             {"role": "system", "content": system},
-            {"role": "user", "content": (f"Investigation hypothesis: {self.hypothesis}\\n\\n" if self.hypothesis else "") + prompt + (
-                "\\n\\nEvaluate this single candidate. Start with the supplied "
+            {"role": "user", "content": (f"Investigation hypothesis: {self.hypothesis}\n\n" if self.hypothesis else "") + prompt + (
+                "\n\nEvaluate this single candidate. Start with the supplied "
                 "method bodies; request more evidence only when it can resolve a "
                 "specific uncertainty. Do not alter or invent call-chain edges."
             )},
@@ -353,7 +353,12 @@ class LocalCandidateEvaluator:
         while True:
             raw = self.client.complete(messages)
             try:
-                decision = json.loads(raw.strip())
+                response_text = raw.strip()
+                if response_text.startswith("```"):
+                    response_text = response_text.split("\n", 1)[-1]
+                    if response_text.endswith("```"):
+                        response_text = response_text[:-3].strip()
+                decision = json.loads(response_text)
             except (TypeError, json.JSONDecodeError) as exc:
                 raise CandidateEvaluationError("Local model returned invalid JSON.") from exc
             if not isinstance(decision, dict):
@@ -395,9 +400,9 @@ class LocalCandidateEvaluator:
             })
             messages.append({"role": "assistant", "content": raw})
             messages.append({"role": "user", "content": (
-                f"Additional evidence [{evidence_id}] from {name}:\\n"
+                f"Additional evidence [{evidence_id}] from {name}:\n"
                 + json.dumps(result, ensure_ascii=False, sort_keys=True)[:10_000]
-                + "\\nContinue with a targeted request or provide the final assessment."
+                + "\nContinue with a targeted request or provide the final assessment."
             )})
 
         classification = decision.get("classification")
