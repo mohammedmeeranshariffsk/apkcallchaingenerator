@@ -316,6 +316,7 @@ class LocalCandidateEvaluator:
         self.max_tool_calls = max_tool_calls
         self.model = getattr(client, "model", "local-llm")
         self.hypothesis = hypothesis.strip()
+        self._candidate_state: dict[tuple[Any, ...], dict[str, Any]] = {}
 
     def evaluate(self, evidence: CandidateEvidence) -> CandidateEvaluation:
         prompt, initial_ids = _evidence_prompt(evidence)
@@ -345,8 +346,26 @@ class LocalCandidateEvaluator:
                 "specific uncertainty. Do not alter or invent call-chain edges."
             )},
         ]
-        valid_ids = set(initial_ids)
-        tool_evidence: list[dict[str, Any]] = []
+        candidate_key = (
+            evidence.rank,
+            tuple(
+                f"{item.method.class_descriptor}->{item.method.name}{item.method.descriptor}"
+                for item in evidence.methods
+            ),
+        )
+        state = self._candidate_state.setdefault(
+            candidate_key, {"tool_calls": 0, "evidence": []}
+        )
+        tool_evidence: list[dict[str, Any]] = state["evidence"]
+        valid_ids = set(initial_ids) | {
+            item["evidence_id"] for item in tool_evidence
+        }
+        for item in tool_evidence:
+            messages.append({"role": "user", "content": (
+                f"Previously collected candidate evidence [{item['evidence_id']}] "
+                f"from {item['tool']}:\\n"
+                + json.dumps(item["result"], ensure_ascii=False, sort_keys=True)[:10_000]
+            )})
         tool_calls = 0
         budget_prompted = False
 
@@ -368,7 +387,7 @@ class LocalCandidateEvaluator:
                 break
             if decision.get("action") != "tool":
                 raise CandidateEvaluationError("Local model must return action=tool or action=final.")
-            if tool_calls >= self.max_tool_calls:
+            if state["tool_calls"] >= self.max_tool_calls:
                 if budget_prompted:
                     raise CandidateEvaluationError("Local model continued requesting tools after the per-candidate budget was exhausted.")
                 budget_prompted = True
@@ -380,7 +399,7 @@ class LocalCandidateEvaluator:
 
             name = decision.get("tool")
             arguments = decision.get("arguments", {})
-            if name not in self._ALLOWED_TOOLS or not isinstance(arguments, dict):
+            if not isinstance(name, str) or name not in self._ALLOWED_TOOLS or not isinstance(arguments, dict):
                 raise CandidateEvaluationError("Local model requested a disallowed tool or invalid arguments.")
             try:
                 result = self.tools.run(name, arguments)
@@ -392,7 +411,8 @@ class LocalCandidateEvaluator:
                     result = {"found": False, "method": requested,
                               "tool_error": "MethodIdentityMismatch"}
             tool_calls += 1
-            evidence_id = f"E{tool_calls:03d}"
+            state["tool_calls"] += 1
+            evidence_id = f"E{state['tool_calls']:03d}"
             valid_ids.add(evidence_id)
             tool_evidence.append({
                 "evidence_id": evidence_id, "tool": name,
