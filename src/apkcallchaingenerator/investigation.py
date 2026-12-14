@@ -289,6 +289,7 @@ class AgenticInvestigator:
             print(f"\n[LLM RESPONSE {rounds}]\n{raw_response}\n", flush=True)
             decision = _parse_json_object(raw_response)
             if decision.get("action") == "final":
+                print(f"\n[LLM FINAL RESPONSE]\n{raw_response}\n", flush=True)
                 final = decision
                 break
             if decision.get("action") != "tool":
