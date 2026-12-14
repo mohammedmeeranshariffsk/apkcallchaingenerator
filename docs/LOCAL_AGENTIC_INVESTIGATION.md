@@ -86,3 +86,36 @@ CPU inference. Override it with `--local-timeout-seconds`; for example:
 This sets a 30-minute timeout **per LLM request**, not a total wall-clock
 limit for the entire investigation. The investigation remains bounded by its
 round and tool-call limits.
+
+
+## Candidate-by-candidate local evaluation
+
+The `--local-agentic` option now uses the normal static-analysis pipeline:
+candidate discovery, call-graph path grouping, and ranking remain static and
+deterministic. Each ranked candidate is then evaluated independently by the
+local model. Its initial prompt contains the complete Smali method body for
+every method in that candidate, together with source file/line ranges, API
+callsites, and direct versus inferred route edges. Method-body character
+limits are opt-in; the normal pipeline does not silently truncate a method.
+
+For each candidate, the local model may request at most four additional
+read-only evidence calls: `find_callers`, `find_callees`, `get_method`,
+and `search_smali`. The budget resets for the next candidate. Tool results
+add evidence only; they cannot add, remove, or rewrite static call-graph edges.
+The final candidate record contains a 0-100 maliciousness score, one of
+`malicious`, `suspicious`, `likely_benign`, or `inconclusive`, reasoning,
+evidence references, and the additional tool evidence.
+
+Example:
+
+```powershell
+python -m apkcallchaingenerator $apk `
+    --local-agentic `
+    --behaviour dynamic_code_loading `
+    --hypothesis "Inspect each DexClassLoader route and its reflective callers." `
+    --local-base-url "http://127.0.0.1:8080/v1" `
+    --local-model $modelId `
+    --max-tool-calls 4 `
+    --token-budget 16000 `
+    --local-timeout-seconds 1800
+```
