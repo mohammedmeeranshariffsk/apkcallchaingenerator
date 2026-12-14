@@ -363,7 +363,7 @@ class LocalCandidateEvaluator:
         for item in tool_evidence:
             messages.append({"role": "user", "content": (
                 f"Previously collected candidate evidence [{item['evidence_id']}] "
-                f"from {item['tool']}:\\n"
+                f"from {item['tool']}:\n"
                 + json.dumps(item["result"], ensure_ascii=False, sort_keys=True)[:10_000]
             )})
         tool_calls = 0
