@@ -106,13 +106,19 @@ class StaticInvestigationTools:
         graph: CallGraph | None = None,
         *,
         max_method_chars: int | None = None,
+        max_asset_chars: int = 12_000,
     ) -> None:
         self.root = Path(smali_root).resolve()
         if not self.root.is_dir():
             raise ValueError(f"Smali root does not exist: {self.root}")
         self.methods = tuple(methods)
         self.graph = graph or build_call_graph(self.methods)
+        if max_method_chars is not None and max_method_chars < 1:
+            raise ValueError("max_method_chars must be positive when provided.")
+        if max_asset_chars < 1:
+            raise ValueError("max_asset_chars must be positive.")
         self.max_method_chars = max_method_chars
+        self.max_asset_chars = max_asset_chars
         self.by_ref = {item.method: item for item in self.methods}
         # Cache full files, not method bodies: many methods share one Smali file.
         self._source_cache: dict[str, tuple[str, ...]] = {}
@@ -228,9 +234,9 @@ class StaticInvestigationTools:
         if not path.is_file():
             return {"found": False, "path": asset_path}
         size = path.stat().st_size
-        if self.max_method_chars is not None and size > self.max_method_chars:
+        if size > self.max_asset_chars:
             return {"found": True, "path": relative.as_posix(), "size_bytes": size,
-                    "text_available": False, "reason": "Asset exceeds bounded text inspection limit."}
+                    "text_available": False, "reason": f"Asset exceeds bounded text inspection limit ({self.max_asset_chars} bytes)."}
         try:
             content = path.read_text(encoding="utf-8")
         except (UnicodeDecodeError, OSError):
