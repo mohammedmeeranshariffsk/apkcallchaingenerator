@@ -86,3 +86,33 @@ def test_investigator_rejects_unknown_evidence_reference(tmp_path):
         AgenticInvestigator(FakeClient(), tools).investigate(
             "dynamic_code_loading", "Potential dynamic loader"
         )
+
+
+def test_search_methods_accepts_model_argument_alias_and_traces_every_exchange(tmp_path, capsys):
+    root, methods = _fixture(tmp_path)
+    tools = StaticInvestigationTools(root, methods)
+
+    class FakeClient:
+        model = "fake-local-model"
+
+        def __init__(self):
+            self.responses = iter([
+                '{"action":"tool","tool":"search_methods","arguments":{"search_string":"DexClassLoader","max_results":5},"reason":"Find dynamic loader references"}',
+                '{"action":"final","assessment":"supported","summary":"DexClassLoader is referenced in a method body.","reasoning":"The returned Smali method contains the constructor invocation.","evidence_references":["E001"],"missing_evidence":[],"limitations":[]}',
+            ])
+
+        def complete(self, messages):
+            return next(self.responses)
+
+    report = AgenticInvestigator(
+        FakeClient(), tools, max_rounds=3, max_tool_calls=3
+    ).investigate("dynamic_code_loading", "Find DexClassLoader")
+
+    output = capsys.readouterr().out
+    assert "[LLM RESPONSE 1]" in output
+    assert "[TOOL CALL 1/3] search_methods" in output
+    assert '"search_string": "DexClassLoader"' in output
+    assert "[TOOL RESPONSE E001] search_methods" in output
+    assert "[LLM FINAL RESPONSE]" in output
+    assert report.evidence[0]["evidence_id"] == "E001"
+    assert report.evidence[0]["tool"] == "search_methods"
