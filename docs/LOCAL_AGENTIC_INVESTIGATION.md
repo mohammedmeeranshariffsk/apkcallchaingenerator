@@ -58,3 +58,17 @@ count. Unknown evidence references are rejected.
 
 The investigation loop is bounded by `--investigation-rounds` and
 `--max-tool-calls`; tool results and method bodies are also size-limited.
+
+## Live investigation trace
+
+The local investigator writes each raw model response, every tool name and
+argument object, and the complete tool result to the terminal with immediate
+flushing. This makes the observe/plan/tool/result cycle visible while the run
+is in progress. The JSON report also retains the complete evidence ledger
+(tool name, reason, evidence ID, and result) alongside the final assessment.
+
+Known model argument aliases such as `search_string`, `search_query`, and
+`pattern` are normalized to the canonical `query` argument; method and result
+limit aliases are normalized similarly. Unknown or conflicting arguments are
+rejected with an explicit error. The prompt also lists each tool's exact
+argument schema to reduce malformed calls.
