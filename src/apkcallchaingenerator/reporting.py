@@ -27,6 +27,13 @@ def build_analysis_report(
         }
         if "call_edges" in candidate:
             serialized["call_edges"] = candidate["call_edges"]
+        for field in (
+            "classification", "maliciousness_score", "reasoning",
+            "evidence_references", "missing_evidence", "limitations",
+            "investigation_evidence",
+        ):
+            if field in candidate and candidate[field] not in ("", None):
+                serialized[field] = candidate[field]
         serialized_candidates.append(serialized)
 
     report = {

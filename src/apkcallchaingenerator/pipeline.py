@@ -15,6 +15,7 @@ from apkcallchaingenerator.decompilation import decompile_apk_with_result
 from apkcallchaingenerator.evaluation import (
     CandidateEvaluationError,
     GeminiCandidateEvaluator,
+    LocalCandidateEvaluator,
     _evidence_prompt,
 )
 from apkcallchaingenerator.evidence import build_candidate_evidence
@@ -55,11 +56,22 @@ def run_analysis(
     max_retries: int = 2,
     evaluator: Any | None = None,
     progress_callback: Callable[[str], None] | None = None,
+    local_base_url: str | None = None,
+    local_model: str | None = None,
+    local_timeout_seconds: float = 1500.0,
+    local_max_tool_calls: int = 4,
+    hypothesis: str = "",
 ) -> tuple[dict, Path]:
     def progress(message: str) -> None:
         if progress_callback is not None:
             progress_callback(message)
 
+    if local_model is not None:
+        model = local_model
+        if local_max_tool_calls < 0 or local_max_tool_calls > 4:
+            raise ValueError("local_max_tool_calls must be between 0 and 4.")
+        if local_timeout_seconds <= 0:
+            raise ValueError("local_timeout_seconds must be greater than zero.")
     progress("Validating APK path and analysis limits.")
     apk = Path(apk_path).expanduser().resolve()
     if not apk.is_file():
@@ -241,7 +253,23 @@ def run_analysis(
         run_span.set_attribute("analysis.selected_candidate_count", len(groups))
         if evaluator is None and groups:
             progress(f"Initializing LLM evaluator ({model}).")
-            evaluator = GeminiCandidateEvaluator(model=model)
+            if local_model is not None:
+                from apkcallchaingenerator.investigation import (
+                    LocalLlamaCppClient, StaticInvestigationTools,
+                )
+                local_client = LocalLlamaCppClient(
+                    base_url=local_base_url or "http://127.0.0.1:8080/v1",
+                    model=local_model,
+                    timeout=local_timeout_seconds,
+                )
+                static_tools = StaticInvestigationTools(smali_root, methods, graph)
+                evaluator = LocalCandidateEvaluator(
+                    local_client, static_tools,
+                    max_tool_calls=local_max_tool_calls,
+                    hypothesis=hypothesis,
+                )
+            else:
+                evaluator = GeminiCandidateEvaluator(model=model)
 
         results = []
         evaluated_count = 0
@@ -380,7 +408,11 @@ def run_analysis(
                             evaluation_span.set_attribute("candidate.retry_limit", max_retries)
                             result = evaluator.evaluate(evidence)
                             evaluation_span.set_attribute("candidate.assessment", result.assessment)
-                            evaluation_span.set_attribute("candidate.confidence", result.confidence)
+                            if getattr(result, "classification", ""):
+                                evaluation_span.set_attribute("candidate.classification", result.classification)
+                                evaluation_span.set_attribute("candidate.maliciousness_score", result.maliciousness_score)
+                            else:
+                                evaluation_span.set_attribute("candidate.confidence", result.confidence)
                             evaluation_span.set_attribute("candidate.model", result.model)
                             evaluation_span.set_attribute("candidate.evidence_reference_count", len(result.evidence_references))
                             evaluation_span.set_attribute("candidate.missing_evidence_count", len(result.missing_evidence))
@@ -393,6 +425,13 @@ def run_analysis(
                             "call_edges": call_edges,
                             "summary": result.summary,
                             "assessment": result.assessment,
+                            "classification": getattr(result, "classification", ""),
+                            "maliciousness_score": getattr(result, "maliciousness_score", 0),
+                            "investigation_evidence": list(getattr(result, "investigation_evidence", ())),
+                            "reasoning": result.reasoning,
+                            "evidence_references": list(result.evidence_references),
+                            "missing_evidence": list(result.missing_evidence),
+                            "limitations": list(result.limitations),
                         })
                         last_error = None
                         break

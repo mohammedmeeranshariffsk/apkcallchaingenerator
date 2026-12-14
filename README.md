@@ -131,6 +131,10 @@ set PHOENIX_CAPTURE_CONTENT=true
 
 Only enable content capture when the Phoenix instance and its data retention/access controls are appropriate for the APK code. Tracing is disabled by default and does not affect Gemini evaluation when disabled.
 
+## Local agentic investigation (llama.cpp)
+
+A bounded local-LLM investigation mode is available through `--local-agentic`. It uses read-only Smali/call-graph tools, validates evidence references, and writes an evidence-led JSON report. It does not prove runtime execution. See [the local investigation guide](docs/LOCAL_AGENTIC_INVESTIGATION.md) for server setup, command examples, and current tool limitations.
+
 ## Behaviour catalogue
 
 Edit `config/behaviour_catalogue.yaml` to add behaviour-specific:

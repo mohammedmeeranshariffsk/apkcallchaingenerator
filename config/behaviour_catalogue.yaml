@@ -32,12 +32,6 @@ behaviours:
           methods: [createFromPdu, getMessageBody, getOriginatingAddress, getDisplayMessageBody]
         - class: Landroid/telephony/SmsManager;
           methods: [getAllMessagesFromIcc]
-        # ContentResolver.query and Cursor reads are generic APIs. They are
-        # source indicators only when the query targets an SMS/MMS provider.
-        - class: Landroid/content/ContentResolver;
-          methods: [query]
-        - class: Landroid/database/Cursor;
-          methods: [moveToNext, getString, getColumnIndex, getColumnIndexOrThrow]
     transformations:
       apis:
         - class: Landroid/util/Base64;
@@ -76,6 +70,11 @@ behaviours:
         # These generic APIs are contextual evidence only. In particular,
         # ContentResolver.query must be tied to an SMS provider URI before
         # it can be treated as an SMS-reading source.
+        # Generic provider and cursor APIs are context only; confirm the SMS/MMS URI.
+        - class: Landroid/content/ContentResolver;
+          methods: [query]
+        - class: Landroid/database/Cursor;
+          methods: [moveToNext, getString, getColumnIndex, getColumnIndexOrThrow]
         - class: Landroid/provider/Telephony$Sms;
           methods: [getDefaultSmsPackage]
         - class: Landroid/content/BroadcastReceiver;
@@ -762,6 +761,10 @@ behaviours:
           methods: [loadDex, loadClass]
         - class: Ljava/lang/ClassLoader;
           methods: [defineClass]
+        # Reflective constructor invocation can instantiate DexClassLoader
+        # without a direct invoke-* reference to its constructor.
+        - class: Ljava/lang/reflect/Constructor;
+          methods: [newInstance]
     supporting_indicators:
       strings:
         - ".dex"
