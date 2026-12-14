@@ -228,7 +228,7 @@ class StaticInvestigationTools:
         if not path.is_file():
             return {"found": False, "path": asset_path}
         size = path.stat().st_size
-        if size > self.max_method_chars:
+        if self.max_method_chars is not None and size > self.max_method_chars:
             return {"found": True, "path": relative.as_posix(), "size_bytes": size,
                     "text_available": False, "reason": "Asset exceeds bounded text inspection limit."}
         try:
