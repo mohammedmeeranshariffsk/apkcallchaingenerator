@@ -112,7 +112,8 @@ class StaticInvestigationTools:
         self.graph = graph or build_call_graph(self.methods)
         self.max_method_chars = max_method_chars
         self.by_ref = {item.method: item for item in self.methods}
-        self._source_cache: dict[str, str] = {}
+        # Cache full files, not method bodies: many methods share one Smali file.
+        self._source_cache: dict[str, tuple[str, ...]] = {}
 
     def _source(self, definition: MethodDefinition) -> str:
         if definition.smali_file not in self._source_cache:
@@ -121,15 +122,26 @@ class StaticInvestigationTools:
                 raise ValueError("Unsafe Smali source path.")
             path = (self.root / relative).resolve()
             path.relative_to(self.root)
-            lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
-            start = definition.start_line - 1
-            body: list[str] = []
-            for line in lines[start:]:
-                body.append(line)
-                if line.strip() == ".end method":
-                    break
-            self._source_cache[definition.smali_file] = "\n".join(body)
-        return self._source_cache[definition.smali_file]
+            self._source_cache[definition.smali_file] = tuple(
+                path.read_text(encoding="utf-8", errors="replace").splitlines()
+            )
+        lines = self._source_cache[definition.smali_file]
+        start = definition.start_line - 1
+        if start < 0 or start >= len(lines):
+            raise ValueError(f"Invalid method start line for {_method_id(definition.method)}.")
+        declaration = lines[start].strip()
+        expected = f"{definition.method.name}{definition.method.descriptor}"
+        if not declaration.startswith(".method ") or expected not in declaration:
+            raise ValueError(
+                f"Smali method identity mismatch at {definition.smali_file}:{definition.start_line}; "
+                f"expected {expected!r}, found {declaration!r}."
+            )
+        body: list[str] = []
+        for line in lines[start:]:
+            body.append(line)
+            if line.strip() == ".end method":
+                return "\n".join(body)
+        raise ValueError(f"Unterminated Smali method {_method_id(definition.method)}.")
 
     def search_methods(self, query: str, limit: int = 10) -> dict[str, Any]:
         terms = [term.lower() for term in re.findall(r"[A-Za-z0-9_$]+", query) if len(term) > 1]
@@ -148,14 +160,82 @@ class StaticInvestigationTools:
         ], "total_matches": len(matches)}
 
     def get_method(self, method: str) -> dict[str, Any]:
-        definition = next((item for item in self.methods if _method_id(item.method) == method), None)
+        definition = next(
+            (item for item in self.methods if _method_id(item.method) == method), None
+        )
         if definition is None:
-            return {"found": False, "method": method}
+            return {"found": False, "method": method,
+                    "error": "Exact method signature was not found in parsed Smali."}
         code = self._source(definition)
-        return {"found": True, "method": method, "file": definition.smali_file,
-                "start_line": definition.start_line,
-                "code": code[:self.max_method_chars],
-                "truncated": len(code) > self.max_method_chars}
+        first_line = code.splitlines()[0].strip() if code else ""
+        expected = f"{definition.method.name}{definition.method.descriptor}"
+        if not first_line.startswith(".method ") or expected not in first_line:
+            return {"found": False, "method": method,
+                    "error": "Retrieved Smali declaration did not match requested method."}
+        return {
+            "found": True, "method": _method_id(definition.method),
+            "file": definition.smali_file, "start_line": definition.start_line,
+            "code": code[:self.max_method_chars],
+            "truncated": len(code) > self.max_method_chars,
+        }
+
+    def search_smali(self, query: str, limit: int = 40) -> dict[str, Any]:
+        """Search method bodies for literal strings, reflection APIs, and descriptors."""
+        needle = query.casefold()
+        matches: list[dict[str, Any]] = []
+        total = 0
+        for definition in self.methods:
+            for offset, line in enumerate(self._source(definition).splitlines()):
+                if needle and needle in line.casefold():
+                    total += 1
+                    if len(matches) < max(1, min(limit, 100)):
+                        matches.append({
+                            "method": _method_id(definition.method),
+                            "file": definition.smali_file,
+                            "line": definition.start_line + offset,
+                            "text": line.strip()[:500],
+                        })
+        return {"query": query, "matches": matches, "total": total}
+
+    def search_assets(self, query: str, limit: int = 40) -> dict[str, Any]:
+        """Find decoded APK asset files by path/name."""
+        assets_root = (self.root / "assets").resolve()
+        if not assets_root.is_dir():
+            return {"query": query, "assets_directory_found": False, "matches": [], "total": 0}
+        needle = query.casefold()
+        matches: list[dict[str, Any]] = []
+        total = 0
+        for path in sorted(assets_root.rglob("*")):
+            if path.is_file():
+                relative = path.relative_to(self.root).as_posix()
+                if not needle or needle in relative.casefold():
+                    total += 1
+                    if len(matches) < max(1, min(limit, 100)):
+                        matches.append({"path": relative, "size_bytes": path.stat().st_size})
+        return {"query": query, "assets_directory_found": True,
+                "matches": matches, "total": total}
+
+    def inspect_asset(self, asset_path: str) -> dict[str, Any]:
+        """Inspect a bounded UTF-8 text asset; never execute or unpack it."""
+        relative = Path(asset_path)
+        if relative.is_absolute() or ".." in relative.parts:
+            raise ValueError("Unsafe asset path.")
+        assets_root = (self.root / "assets").resolve()
+        path = (self.root / relative).resolve()
+        path.relative_to(assets_root)
+        if not path.is_file():
+            return {"found": False, "path": asset_path}
+        size = path.stat().st_size
+        if size > self.max_method_chars:
+            return {"found": True, "path": relative.as_posix(), "size_bytes": size,
+                    "text_available": False, "reason": "Asset exceeds bounded text inspection limit."}
+        try:
+            content = path.read_text(encoding="utf-8")
+        except (UnicodeDecodeError, OSError):
+            return {"found": True, "path": relative.as_posix(), "size_bytes": size,
+                    "text_available": False, "reason": "Asset is not readable UTF-8 text."}
+        return {"found": True, "path": relative.as_posix(), "size_bytes": size,
+                "text_available": True, "content": content}
 
     def find_callers(self, method: str, limit: int = 30) -> dict[str, Any]:
         callers = [edge for edge in self.graph.edges if _method_id(edge.target) == method]
@@ -191,6 +271,9 @@ class StaticInvestigationTools:
             "find_callers": self.find_callers,
             "find_callees": self.find_callees,
             "search_api_calls": self.search_api_calls,
+            "search_smali": self.search_smali,
+            "search_assets": self.search_assets,
+            "inspect_asset": self.inspect_asset,
         }
         if name not in tools:
             raise ValueError(f"Tool is not allowed: {name}")
@@ -261,8 +344,11 @@ class AgenticInvestigator:
             "get_method(method: string); "
             "find_callers(method: string, limit?: integer); "
             "find_callees(method: string, limit?: integer); "
-            "search_api_calls(query: string, limit?: integer). "
-            "Use these exact parameter names. To investigate: "
+            search_api_calls(query: string, limit?: integer); "
+            "search_smali(query: string, limit?: integer); "
+            "search_assets(query: string, limit?: integer); "
+            "inspect_asset(asset_path: string). "
+            "Use these exact parameter names. Validate that get_method returns the exact requested method signature. If it fails or mismatches, discard the result and recover with search_methods/search_smali. For reflection, search Class.getMethod/getDeclaredMethod, Method.invoke, Constructor.newInstance, and related string constants; reflective targets may not appear as direct call graph edges. Use search_assets and inspect_asset for decoded assets. To investigate: "
             '{"action":"tool","tool":"search_methods|get_method|find_callers|find_callees|search_api_calls",'
             '"arguments":{...},"reason":"..."}. To finish: '
             '{"action":"final","assessment":"supported|inconclusive|not_supported",'
@@ -303,7 +389,16 @@ class AgenticInvestigator:
                 f"{name}\nArguments: {json.dumps(arguments, ensure_ascii=False, sort_keys=True)}",
                 flush=True,
             )
-            result = self.tools.run(name, arguments)
+            try:
+                result = self.tools.run(name, arguments)
+            except (TypeError, ValueError, OSError) as exc:
+                result = {"tool_error": type(exc).__name__, "message": str(exc)}
+            if name == "get_method" and isinstance(result, dict):
+                requested = arguments.get("method", arguments.get("method_signature", arguments.get("method_id")))
+                if result.get("found") and result.get("method") != requested:
+                    result = {"found": False, "method": requested,
+                              "tool_error": "MethodIdentityMismatch",
+                              "message": "Discard mismatched method body and recover."}
             tool_calls += 1
             evidence_id = f"E{len(ledger) + 1:03d}"
             print(
