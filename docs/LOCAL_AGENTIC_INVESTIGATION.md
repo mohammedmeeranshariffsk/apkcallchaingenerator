@@ -72,3 +72,17 @@ Known model argument aliases such as `search_string`, `search_query`, and
 limit aliases are normalized similarly. Unknown or conflicting arguments are
 rejected with an explicit error. The prompt also lists each tool's exact
 argument schema to reduce malformed calls.
+
+## Local LLM request timeout
+
+Each request to the local llama.cpp server has a configurable timeout. The
+default is 1,500 seconds (25 minutes), which is intended to accommodate slow
+CPU inference. Override it with `--local-timeout-seconds`; for example:
+
+```powershell
+  --local-timeout-seconds 1800
+```
+
+This sets a 30-minute timeout **per LLM request**, not a total wall-clock
+limit for the entire investigation. The investigation remains bounded by its
+round and tool-call limits.
