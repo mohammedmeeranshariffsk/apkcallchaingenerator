@@ -116,3 +116,86 @@ def test_search_methods_accepts_model_argument_alias_and_traces_every_exchange(t
     assert "[LLM FINAL RESPONSE]" in output
     assert report.evidence[0]["evidence_id"] == "E001"
     assert report.evidence[0]["tool"] == "search_methods"
+
+
+def test_get_method_returns_correct_method_when_methods_share_smali_file(tmp_path):
+    root = tmp_path / "decoded"
+    source = root / "smali" / "app" / "Loader.smali"
+    source.parent.mkdir(parents=True)
+    source.write_text(""".class public Lapp/Loader;
+.super Ljava/lang/Object;
+.method static constructor <clinit>()V
+    .locals 0
+    return-void
+.end method
+.method public maplerepair(Ljava/lang/String;)V
+    .locals 1
+    const-string v0, "target.dex"
+    return-void
+.end method
+.method public vanishrobot()V
+    .locals 0
+    invoke-virtual {p0}, Lapp/Loader;->maplerepair(Ljava/lang/String;)V
+    return-void
+.end method
+""", encoding="utf-8")
+    methods = extract_smali_tree(root)
+    tools = StaticInvestigationTools(root, methods)
+
+    requested = "Lapp/Loader;->maplerepair(Ljava/lang/String;)V"
+    result = tools.get_method(requested)
+    other = tools.get_method("Lapp/Loader;->vanishrobot()V")
+
+    assert result["found"] is True
+    assert result["method"] == requested
+    assert ".method public maplerepair(" in result["code"]
+    assert "target.dex" in result["code"]
+    assert "<clinit>" not in result["code"]
+    assert ".method public vanishrobot()V" in other["code"]
+
+
+def test_search_smali_finds_reflection_api_and_asset_string(tmp_path):
+    root = tmp_path / "decoded"
+    source = root / "smali" / "app" / "Reflective.smali"
+    source.parent.mkdir(parents=True)
+    source.write_text(""".class public Lapp/Reflective;
+.super Ljava/lang/Object;
+.method public load()V
+    .locals 1
+    const-string v0, "oynGR.json"
+    invoke-virtual {v0}, Ljava/lang/reflect/Method;->invoke(Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object;
+    return-void
+.end method
+""", encoding="utf-8")
+    tools = StaticInvestigationTools(root, extract_smali_tree(root))
+
+    asset = tools.search_smali("oynGR.json")
+    reflection = tools.search_smali("Method;->invoke")
+
+    assert asset["total"] == 1
+    assert asset["matches"][0]["method"] == "Lapp/Reflective;->load()V"
+    assert reflection["total"] == 1
+
+
+def test_search_and_inspect_decoded_text_asset(tmp_path):
+    root, methods = _fixture(tmp_path)
+    asset = root / "assets" / "oynGR.json"
+    asset.parent.mkdir(parents=True)
+    asset.write_text('{"payload":"reference"}', encoding="utf-8")
+    tools = StaticInvestigationTools(root, methods)
+
+    matches = tools.search_assets("oynGR.json")
+    content = tools.inspect_asset("assets/oynGR.json")
+
+    assert matches["total"] == 1
+    assert matches["matches"][0]["path"] == "assets/oynGR.json"
+    assert content["text_available"] is True
+    assert '"payload"' in content["content"]
+
+
+def test_inspect_asset_rejects_path_traversal(tmp_path):
+    import pytest
+    root, methods = _fixture(tmp_path)
+    tools = StaticInvestigationTools(root, methods)
+    with pytest.raises(ValueError, match="Unsafe asset path"):
+        tools.inspect_asset("../outside.txt")
