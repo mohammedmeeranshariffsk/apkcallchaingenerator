@@ -308,13 +308,14 @@ class LocalCandidateEvaluator:
     _ALLOWED_TOOLS = {"find_callers", "find_callees", "get_method", "search_smali"}
     _CLASSIFICATIONS = {"malicious", "suspicious", "likely_benign", "inconclusive"}
 
-    def __init__(self, client: Any, tools: Any, *, max_tool_calls: int = 4) -> None:
+    def __init__(self, client: Any, tools: Any, *, max_tool_calls: int = 4, hypothesis: str = "") -> None:
         if max_tool_calls < 0 or max_tool_calls > 4:
             raise ValueError("max_tool_calls must be between 0 and 4.")
         self.client = client
         self.tools = tools
         self.max_tool_calls = max_tool_calls
         self.model = getattr(client, "model", "local-llm")
+        self.hypothesis = hypothesis.strip()
 
     def evaluate(self, evidence: CandidateEvidence) -> CandidateEvaluation:
         prompt, initial_ids = _evidence_prompt(evidence)
@@ -338,7 +339,7 @@ class LocalCandidateEvaluator:
         )
         messages = [
             {"role": "system", "content": system},
-            {"role": "user", "content": prompt + (
+            {"role": "user", "content": (f"Investigation hypothesis: {self.hypothesis}\\n\\n" if self.hypothesis else "") + prompt + (
                 "\\n\\nEvaluate this single candidate. Start with the supplied "
                 "method bodies; request more evidence only when it can resolve a "
                 "specific uncertainty. Do not alter or invent call-chain edges."
