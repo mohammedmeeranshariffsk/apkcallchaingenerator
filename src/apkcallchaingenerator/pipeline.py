@@ -408,7 +408,11 @@ def run_analysis(
                             evaluation_span.set_attribute("candidate.retry_limit", max_retries)
                             result = evaluator.evaluate(evidence)
                             evaluation_span.set_attribute("candidate.assessment", result.assessment)
-                            evaluation_span.set_attribute("candidate.confidence", result.confidence)
+                            if getattr(result, "classification", ""):
+                                evaluation_span.set_attribute("candidate.classification", result.classification)
+                                evaluation_span.set_attribute("candidate.maliciousness_score", result.maliciousness_score)
+                            else:
+                                evaluation_span.set_attribute("candidate.confidence", result.confidence)
                             evaluation_span.set_attribute("candidate.model", result.model)
                             evaluation_span.set_attribute("candidate.evidence_reference_count", len(result.evidence_references))
                             evaluation_span.set_attribute("candidate.missing_evidence_count", len(result.missing_evidence))
