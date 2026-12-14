@@ -115,3 +115,13 @@ behaviours:
 
     with pytest.raises(CatalogueError, match="duplicate key"):
         load_catalogue(invalid_catalogue)
+
+
+def test_dynamic_code_loading_includes_reflective_constructor_sink():
+    behaviour = load_catalogue().behaviours["dynamic_code_loading"]
+
+    assert any(
+        api.class_descriptor == "Ljava/lang/reflect/Constructor;"
+        and "newInstance" in api.methods
+        for api in behaviour.sinks.apis
+    )
