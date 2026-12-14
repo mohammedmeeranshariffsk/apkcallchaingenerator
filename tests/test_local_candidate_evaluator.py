@@ -53,6 +53,7 @@ def test_local_evaluator_sends_full_candidate_methods_and_scores_result(tmp_path
     assert "[M2] SMALI BYTECODE EVIDENCE" in initial_prompt
     assert result.classification == "suspicious"
     assert result.maliciousness_score == 72
+    assert result.confidence == 0.0  # Risk score is not calibrated confidence.
     assert result.assessment == "inconclusive"
     assert result.evidence_references == ("M1", "M2")
 
@@ -175,3 +176,37 @@ def test_local_candidate_tool_budget_is_not_reset_by_retry(tmp_path):
     assert len(first.investigation_evidence) == 4
     assert len(retry.investigation_evidence) == 4
     assert retry.evidence_references == ("M1", "M2")
+
+
+def test_cli_defaults_to_four_additional_tool_calls():
+    from apkcallchaingenerator.cli import build_parser
+
+    args = build_parser().parse_args(["sample.apk", "--local-agentic", "--hypothesis", "Inspect loader"])
+    assert args.max_tool_calls == 4
+
+
+def test_analysis_report_preserves_local_score_and_investigation_evidence():
+    from apkcallchaingenerator.reporting import build_analysis_report
+
+    report = build_analysis_report(
+        behaviour_title="Dynamic code loading",
+        candidates=[{
+            "call_chain": ["Lapp/Loader;->load()V"],
+            "call_edges": [],
+            "summary": "Review required.",
+            "assessment": "inconclusive",
+            "classification": "suspicious",
+            "maliciousness_score": 72,
+            "reasoning": "The loader is reachable but its payload is unresolved.",
+            "evidence_references": ["M1", "E001"],
+            "missing_evidence": ["Resolved dexPath"],
+            "limitations": ["Static analysis only"],
+            "investigation_evidence": [{"evidence_id": "E001", "tool": "get_method"}],
+        }],
+    )
+
+    candidate = report["candidates"][0]
+    assert candidate["classification"] == "suspicious"
+    assert candidate["maliciousness_score"] == 72
+    assert candidate["evidence_references"] == ["M1", "E001"]
+    assert candidate["investigation_evidence"][0]["evidence_id"] == "E001"
