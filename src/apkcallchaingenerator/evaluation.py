@@ -28,6 +28,7 @@ class CandidateEvaluation:
     model: str
     maliciousness_score: int = 0
     classification: str = ""
+    investigation_evidence: tuple[dict[str, Any], ...] = ()
 
 
 class _GenerateContentModels(Protocol):
@@ -346,6 +347,7 @@ class LocalCandidateEvaluator:
         valid_ids = set(initial_ids)
         tool_evidence: list[dict[str, Any]] = []
         tool_calls = 0
+        budget_prompted = False
 
         while True:
             raw = self.client.complete(messages)
@@ -361,6 +363,9 @@ class LocalCandidateEvaluator:
             if decision.get("action") != "tool":
                 raise CandidateEvaluationError("Local model must return action=tool or action=final.")
             if tool_calls >= self.max_tool_calls:
+                if budget_prompted:
+                    raise CandidateEvaluationError("Local model continued requesting tools after the per-candidate budget was exhausted.")
+                budget_prompted = True
                 messages.append({"role": "user", "content": (
                     "The per-candidate evidence-tool budget is exhausted. Do not "
                     "request another tool. Return your final JSON assessment now."
@@ -434,4 +439,5 @@ class LocalCandidateEvaluator:
             model=self.model,
             maliciousness_score=score,
             classification=classification,
+            investigation_evidence=tuple(tool_evidence),
         )
