@@ -51,7 +51,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--local-model", default="qwen2.5-coder-7b-instruct", help="Local model label.")
     parser.add_argument("--investigation-rounds", type=int, default=8)
-    parser.add_argument("--max-tool-calls", type=int, default=24)
+    parser.add_argument("--max-tool-calls", type=int, default=4, help="Maximum additional evidence calls per candidate (0-4).")
     parser.add_argument(
         "--local-timeout-seconds", type=float, default=1500.0,
         help="Timeout for each local LLM request in seconds (default: 1500 = 25 minutes).",
@@ -60,59 +60,34 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def _run_local_agentic(args: argparse.Namespace, progress: _CliProgress) -> int:
+    """Run the normal static candidate pipeline with a local LLM evaluator."""
     if not args.hypothesis or not args.hypothesis.strip():
         raise ValueError("--hypothesis is required when --local-agentic is enabled.")
-    if args.investigation_rounds < 1 or args.max_tool_calls < 1:
-        raise ValueError("Investigation rounds and tool-call limits must be positive.")
+    if args.max_tool_calls < 0 or args.max_tool_calls > 4:
+        raise ValueError("--max-tool-calls must be between 0 and 4.")
     if args.local_timeout_seconds <= 0:
         raise ValueError("--local-timeout-seconds must be greater than zero.")
 
-    from apkcallchaingenerator.configuration import load_tool_paths
-    from apkcallchaingenerator.decompilation import decompile_apk_with_result
-    from apkcallchaingenerator.investigation import (
-        AgenticInvestigator,
-        LocalLlamaCppClient,
-        StaticInvestigationTools,
-        investigation_report_to_dict,
-    )
-    from apkcallchaingenerator.smali import extract_smali_tree
-
-    apk = args.apk.expanduser().resolve()
-    if not apk.is_file():
-        raise FileNotFoundError(f"APK not found: {apk}")
-    progress("Decoding APK with Apktool.")
-    decoded = decompile_apk_with_result(
-        apk, load_tool_paths(), args.apktool_output, progress_callback=progress
-    )
-    progress("Extracting Smali methods and building the call graph.")
-    methods = extract_smali_tree(decoded.output_dir)
-    progress(f"Parsed {len(methods)} methods.")
-    tools = StaticInvestigationTools(decoded.output_dir, methods)
-    client = LocalLlamaCppClient(
-        base_url=args.local_base_url,
+    report, output = run_analysis(
+        args.apk,
+        behaviour_key=args.behaviour,
+        output_path=args.output,
+        apktool_output=args.apktool_output,
         model=args.local_model,
-        timeout=args.local_timeout_seconds,
+        max_candidates=args.max_candidates,
+        max_depth=args.max_depth,
+        token_budget=args.token_budget,
+        max_retries=args.max_retries,
+        progress_callback=progress,
+        local_base_url=args.local_base_url,
+        local_model=args.local_model,
+        local_timeout_seconds=args.local_timeout_seconds,
+        local_max_tool_calls=args.max_tool_calls,
+        hypothesis=args.hypothesis,
     )
-    progress(
-        f"Local LLM request timeout: {args.local_timeout_seconds:g} seconds "
-        f"({args.local_timeout_seconds / 60:g} minutes)."
-    )
-    progress("Starting bounded local-LLM investigation.")
-    report = AgenticInvestigator(
-        client, tools,
-        max_rounds=args.investigation_rounds,
-        max_tool_calls=args.max_tool_calls,
-    ).investigate(args.behaviour, args.hypothesis)
-
-    output = args.output or apk.with_suffix(".investigation.json")
-    output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(
-        json.dumps(investigation_report_to_dict(report), indent=2, ensure_ascii=False),
-        encoding="utf-8",
-    )
-    print(f"Investigation report: {output}")
-    print(f"Assessment: {report.assessment}")
-    print(f"Evidence references: {', '.join(report.evidence_references) or 'none'}")
+    print(f"Analysis report: {output}")
+    print(f"Candidates: {len(report['candidates'])}")
+    print("Evaluator: local candidate-by-candidate LLM")
     return 0
 
 
