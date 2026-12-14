@@ -47,11 +47,13 @@ class LocalLlamaCppClient:
         self,
         base_url: str = "http://127.0.0.1:8080/v1",
         model: str = "local-model",
-        timeout: float = 180.0,
+        timeout: float = 1500.0,
     ) -> None:
+        if timeout <= 0:
+            raise ValueError("Local LLM request timeout must be greater than zero seconds.")
         self.base_url = base_url.rstrip("/")
         self.model = model
-        self.timeout = timeout
+        self.timeout = float(timeout)
 
     def complete(self, messages: list[dict[str, str]]) -> str:
         payload = json.dumps({
