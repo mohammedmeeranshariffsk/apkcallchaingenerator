@@ -456,7 +456,7 @@ class LocalCandidateEvaluator:
         return CandidateEvaluation(
             behaviour_key=evidence.behaviour_key,
             assessment=legacy_assessment,
-            confidence=score / 100.0,
+            confidence=0.0,  # Maliciousness score is not a calibrated confidence.
             summary=decision["summary"].strip(),
             reasoning=decision["reasoning"].strip(),
             evidence_references=tuple(dict.fromkeys(references)),
