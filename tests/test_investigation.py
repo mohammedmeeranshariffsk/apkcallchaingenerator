@@ -199,3 +199,30 @@ def test_inspect_asset_rejects_path_traversal(tmp_path):
     tools = StaticInvestigationTools(root, methods)
     with pytest.raises(ValueError, match="Unsafe asset path"):
         tools.inspect_asset("../outside.txt")
+
+
+def test_agent_records_tool_failure_and_can_recover_with_search(tmp_path):
+    root, methods = _fixture(tmp_path)
+    tools = StaticInvestigationTools(root, methods)
+
+    class FakeClient:
+        model = "fake-local-model"
+
+        def __init__(self):
+            self.responses = iter([
+                '{"action":"tool","tool":"get_method","arguments":{"method":"Lapp/Missing;->absent()V"},"reason":"Try exact retrieval"}',
+                '{"action":"tool","tool":"search_smali","arguments":{"query":"DexClassLoader"},"reason":"Recover with a source search"}',
+                '{"action":"final","assessment":"inconclusive","summary":"The search found no matching loader reference in this fixture.","reasoning":"The initial exact lookup failed and the fallback search returned no matches.","evidence_references":["E001","E002"],"missing_evidence":["A matching method definition"],"limitations":[]}'
+            ])
+
+        def complete(self, messages):
+            return next(self.responses)
+
+    report = AgenticInvestigator(
+        FakeClient(), tools, max_rounds=4, max_tool_calls=4
+    ).investigate("dynamic_code_loading", "Find a dynamic loader")
+
+    assert report.rounds == 3
+    assert report.evidence[0]["result"]["found"] is False
+    assert report.evidence[1]["tool"] == "search_smali"
+    assert report.evidence_references == ("E001", "E002")
