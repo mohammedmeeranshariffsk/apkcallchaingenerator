@@ -344,7 +344,7 @@ class AgenticInvestigator:
             "get_method(method: string); "
             "find_callers(method: string, limit?: integer); "
             "find_callees(method: string, limit?: integer); "
-            search_api_calls(query: string, limit?: integer); "
+            "search_api_calls(query: string, limit?: integer); "
             "search_smali(query: string, limit?: integer); "
             "search_assets(query: string, limit?: integer); "
             "inspect_asset(asset_path: string). "
@@ -361,8 +361,12 @@ class AgenticInvestigator:
             {"role": "user", "content": (
                 f"Behaviour: {behaviour}\nInitial hypothesis: {initial_hypothesis}\n"
                 "Investigate the hypothesis using the tools. Prioritise locating relevant "
-                "APIs, inspecting method bodies, and tracing callers/callees. Do not claim "
-                "data flow or successful loading without direct evidence."
+                "APIs, inspecting exact method bodies, and tracing callers/callees. Validate "
+                "every returned method signature. If a tool fails or returns mismatched "
+                "evidence, recover with alternate searches instead of drawing conclusions. "
+                "Investigate direct and reflective calls, relevant string constants, and "
+                "asset paths. Follow argument-producing methods. Do not claim data flow or "
+                "successful loading without direct evidence."
             )},
         ]
         ledger: list[InvestigationEvidence] = []
