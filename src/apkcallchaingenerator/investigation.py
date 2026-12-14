@@ -286,7 +286,7 @@ class AgenticInvestigator:
         while rounds < self.max_rounds and tool_calls < self.max_tool_calls:
             rounds += 1
             raw_response = self.client.complete(messages)
-            print(f"\\n[LLM RESPONSE {rounds}]\\n{raw_response}\\n", flush=True)
+            print(f"\n[LLM RESPONSE {rounds}]\n{raw_response}\n", flush=True)
             decision = _parse_json_object(raw_response)
             if decision.get("action") == "final":
                 final = decision
@@ -298,16 +298,16 @@ class AgenticInvestigator:
             if not isinstance(name, str) or not isinstance(arguments, dict):
                 raise ValueError("Tool name and arguments are invalid.")
             print(
-                f"\\n[TOOL CALL {tool_calls + 1}/{self.max_tool_calls}] "
-                f"{name}\\nArguments: {json.dumps(arguments, ensure_ascii=False, sort_keys=True)}",
+                f"\n[TOOL CALL {tool_calls + 1}/{self.max_tool_calls}] "
+                f"{name}\nArguments: {json.dumps(arguments, ensure_ascii=False, sort_keys=True)}",
                 flush=True,
             )
             result = self.tools.run(name, arguments)
             tool_calls += 1
             evidence_id = f"E{len(ledger) + 1:03d}"
             print(
-                f"[TOOL RESPONSE {evidence_id}] {name}\\n"
-                f"{json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True)}\\n",
+                f"[TOOL RESPONSE {evidence_id}] {name}\n"
+                f"{json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True)}\n",
                 flush=True,
             )
             summary = str(decision.get("reason", f"Result from {name}"))
@@ -326,13 +326,8 @@ class AgenticInvestigator:
                 "using only evidence collected so far."
             )})
             raw_response = self.client.complete(messages)
-            print(f"\\n[LLM FINAL RESPONSE]\\n{raw_response}\\n", flush=True)
+            print(f"\n[LLM FINAL RESPONSE]\n{raw_response}\n", flush=True)
             final = _parse_json_object(raw_response)
-        else:
-            print(
-                f"\\n[LLM FINAL RESPONSE]\\n{json.dumps(final, ensure_ascii=False, indent=2)}\\n",
-                flush=True,
-            )
         if final.get("action") != "final":
             raise ValueError("Agent did not return a final assessment.")
         assessment = final.get("assessment")
