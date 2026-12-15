@@ -142,6 +142,53 @@ def test_cycles_do_not_expand_forever_and_disconnected_indicators_stay_separate(
     assert len(report["components"][0]["methods"]) == 2
 
 
+
+def test_generates_potential_chain_from_supporting_indicator_without_source_or_sink():
+    support = MethodReference("Ljava/net/URL;", "openConnection", "()V")
+    graph = build_call_graph([
+        _method("Lapp/Worker;", "run", [
+            Invocation("invoke-virtual", support, (), 11),
+        ])
+    ])
+    behaviour = _behaviour(
+        supporting=[ApiIndicator(support.class_descriptor, (support.name,))]
+    )
+
+    report = build_caller_context_report(graph, behaviour)
+
+    assert report["indicator_counts_by_role"]["supporting"] == 1
+    assert len(report["potential_call_chains"]) == 1
+    chain = report["potential_call_chains"][0]
+    assert chain["indicator_role"] == "supporting"
+    assert chain["indicator_api"].endswith("->openConnection()V")
+    assert chain["methods"] == ["Lapp/Worker;->run()V"]
+    assert chain["connections"] == []
+
+
+def test_potential_chains_keep_branch_paths_separate():
+    source = MethodReference("Landroid/content/ContentResolver;", "query", "()V")
+    sink = MethodReference("Ljava/io/OutputStream;", "write", "()V")
+    graph = build_call_graph([
+        _method("Lapp/Root;", "start", [
+            Invocation("invoke-static", MethodReference("Lapp/Reader;", "read", "()V"), (), 1),
+            Invocation("invoke-static", MethodReference("Lapp/Uploader;", "upload", "()V"), (), 2),
+        ]),
+        _method("Lapp/Reader;", "read", [Invocation("invoke-virtual", source, (), 3)]),
+        _method("Lapp/Uploader;", "upload", [Invocation("invoke-virtual", sink, (), 4)]),
+    ])
+    behaviour = _behaviour(
+        sources=[ApiIndicator(source.class_descriptor, (source.name,))],
+        sinks=[ApiIndicator(sink.class_descriptor, (sink.name,))],
+    )
+
+    report = build_caller_context_report(graph, behaviour)
+
+    chains = report["potential_call_chains"]
+    assert len(chains) == 2
+    method_routes = [chain["methods"] for chain in chains]
+    assert ["Lapp/Root;->start()V", "Lapp/Reader;->read()V"] in method_routes
+    assert ["Lapp/Root;->start()V", "Lapp/Uploader;->upload()V"] in method_routes
+
 def test_rejects_negative_caller_depth():
     try:
         build_caller_context_report(build_call_graph([]), _behaviour(), caller_depth=-1)
