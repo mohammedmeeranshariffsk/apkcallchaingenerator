@@ -12,6 +12,7 @@ def build_analysis_report(
     behaviour_title: str,
     candidates: list[dict],
     discovery: dict[str, Any] | None = None,
+    potential_call_chains: list[dict] | None = None,
 ) -> dict:
     """Serialize reviewer assessments and optional candidate-discovery diagnostics.
 
@@ -40,6 +41,8 @@ def build_analysis_report(
         "behaviour_title": behaviour_title,
         "candidates": serialized_candidates,
     }
+    if potential_call_chains is not None:
+        report["potential_call_chains"] = potential_call_chains
     if discovery is not None:
         report["discovery"] = discovery
     return report
