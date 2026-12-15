@@ -265,19 +265,22 @@ def _potential_call_chains(
             })
     # Interleave role/API buckets so one lexically early role cannot consume
     # the entire candidate limit. Within each bucket, preserve deterministic order.
-    buckets: dict[tuple[str, str], deque[dict]] = defaultdict(deque)
+    by_role: dict[str, dict[str, deque[dict]]] = defaultdict(lambda: defaultdict(deque))
     for chain in chains:
-        buckets[(chain["indicator_role"], chain["indicator_api"])].append(chain)
+        by_role[chain["indicator_role"]][chain["indicator_api"]].append(chain)
     ordered: list[dict] = []
-    bucket_keys = sorted(buckets)
-    while bucket_keys:
-        remaining = []
-        for key in bucket_keys:
-            if buckets[key]:
-                ordered.append(buckets[key].popleft())
-            if buckets[key]:
-                remaining.append(key)
-        bucket_keys = remaining
+    role_order = ("source", "transformation", "sink", "supporting")
+    api_positions = {role: 0 for role in role_order}
+    while any(by_role.get(role) for role in role_order):
+        for role in role_order:
+            api_buckets = by_role.get(role, {})
+            active_apis = sorted(api for api, items in api_buckets.items() if items)
+            if not active_apis:
+                continue
+            position = api_positions[role] % len(active_apis)
+            api = active_apis[position]
+            ordered.append(api_buckets[api].popleft())
+            api_positions[role] += 1
     for index, chain in enumerate(ordered, start=1):
         chain["chain_id"] = index
     return ordered
