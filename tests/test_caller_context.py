@@ -229,4 +229,9 @@ def test_potential_chain_selection_interleaves_roles_before_api_diversity():
     assert [item["indicator_role"] for item in chains[:4]] == [
         "source", "transformation", "sink", "supporting"
     ]
-    assert len({item["indicator_api"] for item in chains[:5]}) == 5
+    assert len(chains) == 4
+    assert len(chains[0]["indicator_callsites"]) == 2
+    assert {item["api"] for item in chains[0]["indicator_callsites"]} == {
+        f"{apis[0].class_descriptor}->{apis[0].name}{apis[0].descriptor}",
+        f"{apis[1].class_descriptor}->{apis[1].name}{apis[1].descriptor}",
+    }
