@@ -184,7 +184,7 @@ def _directed_indicator_paths(
     paths: list[dict] = []
     starts = sorted(targets, key=_method_key)
     for start in starts:
-        found = {start: (start, ())}
+        found = {start: ((start,), ())}
         queue = deque([start])
         while queue:
             current = queue.popleft()
