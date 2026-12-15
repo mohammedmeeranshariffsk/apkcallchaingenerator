@@ -257,19 +257,30 @@ def _potential_call_chains(
                 "indicator_api": api,
                 "indicator_method": _describe_method(goal),
                 "methods": list(method_names),
-                "connections": [
-                    {"caller": _describe_method(edge.caller),
-                     "callee": _describe_method(edge.target),
-                     "kind": edge.edge_kind, "file": edge.smali_file, "line": edge.line_number}
-                    for edge in edges
-                ],
                 "api_callsite": {
                     "api": api, "file": context.indicator.edge.smali_file,
                     "line": context.indicator.edge.line_number,
                     "opcode": context.indicator.edge.opcode,
                 },
             })
-    return chains
+    # Interleave role/API buckets so one lexically early role cannot consume
+    # the entire candidate limit. Within each bucket, preserve deterministic order.
+    buckets: dict[tuple[str, str], deque[dict]] = defaultdict(deque)
+    for chain in chains:
+        buckets[(chain["indicator_role"], chain["indicator_api"])].append(chain)
+    ordered: list[dict] = []
+    bucket_keys = sorted(buckets)
+    while bucket_keys:
+        remaining = []
+        for key in bucket_keys:
+            if buckets[key]:
+                ordered.append(buckets[key].popleft())
+            if buckets[key]:
+                remaining.append(key)
+        bucket_keys = remaining
+    for index, chain in enumerate(ordered, start=1):
+        chain["chain_id"] = index
+    return ordered
 
 
 def build_caller_context_report(
