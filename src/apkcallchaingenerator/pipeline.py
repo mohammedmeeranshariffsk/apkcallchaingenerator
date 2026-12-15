@@ -202,6 +202,7 @@ def run_analysis(
                     "indicator_api": chain["indicator_api"],
                     "indicator_method": chain["indicator_method"],
                     "api_callsite": chain["api_callsite"],
+                    "indicator_callsites": chain["indicator_callsites"],
                 }
                 groups.append(SimpleNamespace(
                     methods=tuple(chain_methods),
