@@ -208,10 +208,10 @@ def test_potential_chain_selection_interleaves_roles_before_api_diversity():
         MethodReference("Landroid/D;", "support", "()V"),
     ]
     graph = build_call_graph([
-        _method("Lapp/Worker;", "run", [
+        _method(f"Lapp/Worker{index};", "run", [
             Invocation("invoke-static", api, (), index + 1)
-            for index, api in enumerate(apis)
         ])
+        for index, api in enumerate(apis)
     ])
     behaviour = _behaviour(
         sources=[
@@ -229,9 +229,30 @@ def test_potential_chain_selection_interleaves_roles_before_api_diversity():
     assert [item["indicator_role"] for item in chains[:4]] == [
         "source", "transformation", "sink", "supporting"
     ]
-    assert len(chains) == 4
-    assert len(chains[0]["indicator_callsites"]) == 2
-    assert {item["api"] for item in chains[0]["indicator_callsites"]} == {
-        f"{apis[0].class_descriptor}->{apis[0].name}{apis[0].descriptor}",
-        f"{apis[1].class_descriptor}->{apis[1].name}{apis[1].descriptor}",
+    assert len(chains) == 5
+    assert len(chains[0]["indicator_callsites"]) == 1
+
+
+def test_duplicate_method_routes_keep_distinct_indicator_callsites():
+    api_a = MethodReference("Landroid/A;", "first", "()V")
+    api_b = MethodReference("Landroid/B;", "second", "()V")
+    graph = build_call_graph([
+        _method("Lapp/Worker;", "run", [
+            Invocation("invoke-static", api_a, (), 1),
+            Invocation("invoke-static", api_b, (), 2),
+        ])
+    ])
+    behaviour = _behaviour(
+        sources=[ApiIndicator(api_a.class_descriptor, (api_a.name,))],
+        sinks=[ApiIndicator(api_b.class_descriptor, (api_b.name,))],
+    )
+
+    report = build_caller_context_report(graph, behaviour)
+    chains = report["potential_call_chains"]
+
+    assert len(chains) == 1
+    assert chains[0]["methods"] == ["Lapp/Worker;->run()V"]
+    assert {item["role"] for item in chains[0]["indicator_callsites"]} == {
+        "source", "sink"
     }
+    assert {item["line"] for item in chains[0]["indicator_callsites"]} == {1, 2}
