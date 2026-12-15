@@ -271,7 +271,10 @@ def _potential_call_chains(
     ordered: list[dict] = []
     role_order = ("source", "transformation", "sink", "supporting")
     api_positions = {role: 0 for role in role_order}
-    while any(by_role.get(role) for role in role_order):
+    while any(
+        any(items for items in by_role.get(role, {}).values())
+        for role in role_order
+    ):
         for role in role_order:
             api_buckets = by_role.get(role, {})
             active_apis = sorted(api for api, items in api_buckets.items() if items)
