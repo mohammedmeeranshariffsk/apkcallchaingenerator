@@ -30,7 +30,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("apk", type=Path, help="APK file to analyse.")
     parser.add_argument("-o", "--output", type=Path, help="JSON report output path.")
     parser.add_argument("--behaviour", default="sms_exfiltration", help="Behaviour catalogue key.")
-    parser.add_argument("--model", default="gemini-2.5-flash", help="Gemini model name.")
+    parser.add_argument("--model", default="gemini-3.5-flash-lite", help="Primary Gemini model name.")
+    parser.add_argument("--fallback-model", default="gemini-3.1-flash-lite", help="Fallback Gemini model if the primary request or response fails.")
     parser.add_argument("--max-candidates", type=int, default=30)
     parser.add_argument("--max-depth", type=int, default=30)
     parser.add_argument("--caller-depth", type=int, default=5, help="Caller-context expansion depth for catalogue API indicators (default: 5).")
@@ -111,6 +112,7 @@ def main(argv: list[str] | None = None) -> int:
             max_retries=args.max_retries,
             progress_callback=progress,
             caller_context_depth=args.caller_depth,
+            fallback_model=args.fallback_model,
         )
     except Exception as exc:
         print(f"Analysis failed: {type(exc).__name__}: {exc}", file=sys.stderr)

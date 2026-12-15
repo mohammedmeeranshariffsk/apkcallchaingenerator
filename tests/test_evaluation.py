@@ -55,7 +55,7 @@ def test_gemini_evaluator_sends_structured_prompt_and_returns_validated_result(t
 
     assert result.assessment == "inconclusive"
     assert result.behaviour_key == "sms_exfiltration"
-    assert result.model == "gemini-2.5-flash"
+    assert result.model == "gemini-3.5-flash-lite"
     assert result.evidence_references == ("M1", "M2", "A1", "A2", "C1")
     assert client.calls[0]["config"]["response_mime_type"] == "application/json"
     assert "Do not assume that a source API and sink API" in client.calls[0]["contents"]
@@ -147,3 +147,44 @@ def test_prompt_includes_package_indicators_as_separate_citations(tmp_path):
     assert "android.permission.READ_SMS" in prompt
     assert "not a callsite or proof of data flow" in prompt
     assert "S1" in valid_ids
+
+class FallbackGeminiClient:
+    def __init__(self, response_text):
+        self.response_text = response_text
+        self.calls = []
+        self.models = self
+
+    def generate_content(self, **kwargs):
+        self.calls.append(kwargs)
+        if kwargs["model"] == "gemini-3.5-flash-lite":
+            raise RuntimeError("simulated primary model failure")
+        return SimpleNamespace(text=self.response_text)
+
+
+def test_gemini_evaluator_uses_fallback_model_after_primary_failure(tmp_path):
+    evidence = _evidence(tmp_path)
+    client = FallbackGeminiClient(_valid_response())
+    evaluator = GeminiCandidateEvaluator(
+        client=client,
+        model="gemini-3.5-flash-lite",
+        fallback_model="gemini-3.1-flash-lite",
+    )
+
+    result = evaluator.evaluate(evidence)
+
+    assert [call["model"] for call in client.calls] == [
+        "gemini-3.5-flash-lite",
+        "gemini-3.1-flash-lite",
+    ]
+    assert result.model == "gemini-3.1-flash-lite"
+
+
+def test_gemini_evaluator_rejects_same_primary_and_fallback_model():
+    with pytest.raises(ValueError, match="differ"):
+        GeminiCandidateEvaluator(
+            client=FakeGeminiClient(_valid_response()),
+            model="gemini-3.5-flash-lite",
+            fallback_model="gemini-3.5-flash-lite",
+        )
+
+

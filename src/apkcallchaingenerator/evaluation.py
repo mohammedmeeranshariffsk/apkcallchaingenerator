@@ -243,13 +243,19 @@ class GeminiCandidateEvaluator:
     def __init__(
         self,
         *,
-        model: str = "gemini-2.5-flash",
+        model: str = "gemini-3.5-flash-lite",
+        fallback_model: str | None = None,
         api_key: str | None = None,
         client: _GenerateContentClient | None = None,
     ) -> None:
         if not model.strip():
             raise ValueError("model must be a non-empty string.")
+        if fallback_model is not None and not fallback_model.strip():
+            raise ValueError("fallback_model must be non-empty when provided.")
+        if fallback_model == model:
+            raise ValueError("fallback_model must differ from the primary model.")
         self.model = model
+        self.fallback_model = fallback_model
         self._client = client
         if self._client is None:
             key = api_key or os.environ.get("GEMINI_API_KEY")
@@ -257,8 +263,6 @@ class GeminiCandidateEvaluator:
                 raise CandidateEvaluationError(
                     "GEMINI_API_KEY is not set. Set it as an environment variable."
                 )
-            # Instrument Google GenAI before constructing its client.
-            # Phoenix remains optional and disabled unless explicitly enabled.
             configure_phoenix_tracing()
             try:
                 from google import genai
@@ -269,27 +273,34 @@ class GeminiCandidateEvaluator:
             self._client = genai.Client(api_key=key)
 
     def evaluate(self, evidence: CandidateEvidence) -> CandidateEvaluation:
-        """Send one bounded candidate evidence package to Gemini and validate it."""
+        """Evaluate with the primary model, falling back if its request or response fails."""
         prompt, valid_ids = _evidence_prompt(evidence)
-        try:
-            response = self._client.models.generate_content(
-                model=self.model,
-                contents=prompt,
-                config={
-                    "response_mime_type": "application/json",
-                    "response_schema": _RESPONSE_SCHEMA,
-                    "temperature": 0.1,
-                },
-            )
-        except Exception as exc:
-            raise CandidateEvaluationError(
-                f"Gemini request failed: {type(exc).__name__}: {exc}"
-            ) from exc
+        models = [self.model]
+        if self.fallback_model:
+            models.append(self.fallback_model)
+        failures = []
 
-        response_text = getattr(response, "text", None)
-        if not isinstance(response_text, str) or not response_text.strip():
-            raise CandidateEvaluationError("Gemini returned an empty response.")
-        return _parse_response(response_text, evidence, valid_ids, self.model)
+        for model_name in models:
+            try:
+                response = self._client.models.generate_content(
+                    model=model_name,
+                    contents=prompt,
+                    config={
+                        "response_mime_type": "application/json",
+                        "response_schema": _RESPONSE_SCHEMA,
+                        "temperature": 0.1,
+                    },
+                )
+                response_text = getattr(response, "text", None)
+                if not isinstance(response_text, str) or not response_text.strip():
+                    raise CandidateEvaluationError("Gemini returned an empty response.")
+                return _parse_response(response_text, evidence, valid_ids, model_name)
+            except Exception as exc:
+                failures.append(f"{model_name}: {type(exc).__name__}: {exc}")
+
+        raise CandidateEvaluationError(
+            "All configured Gemini models failed. " + " | ".join(failures)
+        )
 
 
 def evaluation_to_dict(evaluation: CandidateEvaluation) -> dict[str, Any]:

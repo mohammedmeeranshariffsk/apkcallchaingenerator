@@ -51,7 +51,7 @@ def run_analysis(
     behaviour_key: str = "sms_exfiltration",
     output_path: str | Path | None = None,
     apktool_output: str | Path | None = None,
-    model: str = "gemini-2.5-flash",
+    model: str = "gemini-3.5-flash-lite",
     max_candidates: int = 30,
     max_depth: int = 30,
     token_budget: int = 12000,
@@ -64,6 +64,7 @@ def run_analysis(
     local_max_tool_calls: int = 4,
     hypothesis: str = "",
     caller_context_depth: int = 5,
+    fallback_model: str | None = None,
 ) -> tuple[dict, Path]:
     def progress(message: str) -> None:
         if progress_callback is not None:
@@ -283,7 +284,7 @@ def run_analysis(
                     hypothesis=hypothesis,
                 )
             else:
-                evaluator = GeminiCandidateEvaluator(model=model)
+                evaluator = GeminiCandidateEvaluator(model=model, fallback_model=fallback_model)
 
         results = []
         evaluated_count = 0
