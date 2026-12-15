@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import hashlib
+import json
 from pathlib import Path
 from typing import Any, Callable
 
 from apkcallchaingenerator.behaviour_analysis import analyze_behaviour
+from apkcallchaingenerator.caller_context import build_caller_context_report
 from apkcallchaingenerator.callgraph import build_call_graph
 from apkcallchaingenerator.candidate_ranking import group_and_rank_candidate_paths
 from apkcallchaingenerator.catalogue import load_catalogue
@@ -61,11 +63,14 @@ def run_analysis(
     local_timeout_seconds: float = 1500.0,
     local_max_tool_calls: int = 4,
     hypothesis: str = "",
+    caller_context_depth: int = 5,
 ) -> tuple[dict, Path]:
     def progress(message: str) -> None:
         if progress_callback is not None:
             progress_callback(message)
 
+    if caller_context_depth < 0:
+        raise ValueError("caller_context_depth cannot be negative.")
     if local_model is not None:
         model = local_model
         if local_max_tool_calls < 0 or local_max_tool_calls > 4:
@@ -148,6 +153,15 @@ def run_analysis(
                     [f"{item.kind}:{item.value}@{item.file}:{item.line_number}" for item in role_matches],
                 )
             _mark_span_ok(indicator_span)
+        progress(f"Building caller-context subgraphs for all catalogue API indicators (depth={caller_context_depth}).")
+        caller_context_report = build_caller_context_report(
+            graph, behaviour, caller_depth=caller_context_depth,
+            static_indicators=static_indicators,
+        )
+        progress(
+            f"Caller-context reconstruction complete: {caller_context_report['indicator_callsite_count']} API callsites, "
+            f"{caller_context_report['merged_component_count']} merged components."
+        )
         progress("Matching behaviour sources, transformations, sinks, and supporting APIs.")
         with span("apk_analysis.discover_candidates") as discovery_span:
             path_limit = max_candidates * 20
@@ -532,6 +546,15 @@ def run_analysis(
         _mark_span_ok(run_span)
         destination = Path(output_path) if output_path else Path("build") / "reports" / f"{apk.stem}.analysis.json"
         written_report = write_analysis_report(report, destination)
+        caller_context_destination = written_report.with_name(
+            f"{written_report.stem}.callchain-reconstruction.json"
+        )
+        caller_context_destination.parent.mkdir(parents=True, exist_ok=True)
+        caller_context_destination.write_text(
+            json.dumps(caller_context_report, indent=2, ensure_ascii=False),
+            encoding="utf-8",
+        )
+        progress(f"Caller-context troubleshooting report written to {caller_context_destination}.")
         progress(f"Analysis complete. Report written to {written_report}.")
         return report, written_report
 

@@ -33,6 +33,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--model", default="gemini-2.5-flash", help="Gemini model name.")
     parser.add_argument("--max-candidates", type=int, default=30)
     parser.add_argument("--max-depth", type=int, default=30)
+    parser.add_argument("--caller-depth", type=int, default=5, help="Caller-context expansion depth for catalogue API indicators (default: 5).")
     parser.add_argument("--token-budget", type=int, default=12000, help="Maximum input tokens per candidate.")
     parser.add_argument("--max-retries", type=int, default=2)
     parser.add_argument("--apktool-output", type=Path)
@@ -84,6 +85,7 @@ def _run_local_agentic(args: argparse.Namespace, progress: _CliProgress) -> int:
         local_timeout_seconds=args.local_timeout_seconds,
         local_max_tool_calls=args.max_tool_calls,
         hypothesis=args.hypothesis,
+        caller_context_depth=args.caller_depth,
     )
     print(f"Analysis report: {output}")
     print(f"Candidates: {len(report['candidates'])}")
@@ -108,6 +110,7 @@ def main(argv: list[str] | None = None) -> int:
             token_budget=args.token_budget,
             max_retries=args.max_retries,
             progress_callback=progress,
+            caller_context_depth=args.caller_depth,
         )
     except Exception as exc:
         print(f"Analysis failed: {type(exc).__name__}: {exc}", file=sys.stderr)

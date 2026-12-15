@@ -1,0 +1,333 @@
+"""Build merged caller-context graphs around every catalogue API indicator.
+
+Caller context is discovery evidence, not proof of sequential execution or data flow.
+"""
+
+from __future__ import annotations
+
+from collections import defaultdict, deque
+from dataclasses import dataclass
+from typing import Iterable
+
+from apkcallchaingenerator.callgraph import CallEdge, CallGraph
+from apkcallchaingenerator.catalogue import Behaviour, IndicatorGroup
+from apkcallchaingenerator.smali.parser import MethodReference
+
+
+@dataclass(frozen=True)
+class _IndicatorCallsite:
+    role: str
+    api: MethodReference
+    caller: MethodReference
+    edge: CallEdge
+
+
+@dataclass(frozen=True)
+class _CallerContext:
+    indicator: _IndicatorCallsite
+    methods: frozenset[MethodReference]
+    edges: frozenset[CallEdge]
+    depths: dict[MethodReference, int]
+
+
+def _method_key(method: MethodReference) -> tuple[str, str, str]:
+    return method.class_descriptor, method.name, method.descriptor
+
+
+def _edge_key(edge: CallEdge) -> tuple:
+    return (
+        _method_key(edge.caller),
+        _method_key(edge.target),
+        edge.smali_file,
+        edge.line_number,
+        edge.opcode,
+        edge.edge_kind,
+    )
+
+
+def _describe_method(method: MethodReference) -> str:
+    return f"{method.class_descriptor}->{method.name}{method.descriptor}"
+
+
+def _describe_edge(edge: CallEdge) -> dict:
+    return {
+        "caller": _describe_method(edge.caller),
+        "callee": _describe_method(edge.target),
+        "opcode": edge.opcode,
+        "registers": list(edge.registers),
+        "file": edge.smali_file,
+        "line": edge.line_number,
+        "edge_kind": edge.edge_kind,
+    }
+
+
+def _indicator_callsites(graph: CallGraph, behaviour: Behaviour) -> tuple[_IndicatorCallsite, ...]:
+    groups = (
+        ("source", behaviour.sources),
+        ("transformation", behaviour.transformations),
+        ("sink", behaviour.sinks),
+        ("supporting", behaviour.supporting_indicators),
+    )
+    lookup: dict[tuple[str, str], list[str]] = defaultdict(list)
+    for role, group in groups:
+        for api in group.apis:
+            for method_name in api.methods:
+                lookup[(api.class_descriptor, method_name)].append(role)
+
+    matches: list[_IndicatorCallsite] = []
+    for edge in graph.edges:
+        roles = lookup.get((edge.target.class_descriptor, edge.target.name), ())
+        for role in roles:
+            matches.append(
+                _IndicatorCallsite(
+                    role=role,
+                    api=edge.target,
+                    caller=edge.caller,
+                    edge=edge,
+                )
+            )
+    return tuple(sorted(
+        matches,
+        key=lambda item: (
+            item.role,
+            _method_key(item.caller),
+            item.edge.smali_file,
+            item.edge.line_number,
+            _method_key(item.api),
+        ),
+    ))
+
+
+def _expand_callers(
+    indicator: _IndicatorCallsite,
+    incoming: dict[MethodReference, tuple[CallEdge, ...]],
+    defined: set[MethodReference],
+    depth_limit: int,
+) -> _CallerContext:
+    """Expand every internal caller branch, with shortest-depth cycle suppression."""
+    root = indicator.caller
+    depths = {root: 0}
+    selected_edges: dict[tuple, CallEdge] = {}
+    queue = deque([root])
+
+    while queue:
+        current = queue.popleft()
+        current_depth = depths[current]
+        if current_depth >= depth_limit:
+            continue
+        for edge in incoming.get(current, ()):
+            parent = edge.caller
+            if parent not in defined:
+                continue
+            selected_edges[_edge_key(edge)] = edge
+            next_depth = current_depth + 1
+            if parent not in depths:
+                depths[parent] = next_depth
+                queue.append(parent)
+
+    return _CallerContext(
+        indicator=indicator,
+        methods=frozenset(depths),
+        edges=frozenset(selected_edges.values()),
+        depths=depths,
+    )
+
+
+def _components(contexts: tuple[_CallerContext, ...]) -> tuple[tuple[int, ...], ...]:
+    """Group contexts sharing an exact method; retain separate disconnected groups."""
+    parent = list(range(len(contexts)))
+
+    def find(index: int) -> int:
+        while parent[index] != index:
+            parent[index] = parent[parent[index]]
+            index = parent[index]
+        return index
+
+    def union(left: int, right: int) -> None:
+        left_root, right_root = find(left), find(right)
+        if left_root != right_root:
+            parent[right_root] = left_root
+
+    owner_by_method: dict[MethodReference, int] = {}
+    for index, context in enumerate(contexts):
+        for method in context.methods:
+            previous = owner_by_method.setdefault(method, index)
+            union(index, previous)
+
+    grouped: dict[int, list[int]] = defaultdict(list)
+    for index in range(len(contexts)):
+        grouped[find(index)].append(index)
+    return tuple(
+        tuple(indices)
+        for _, indices in sorted(grouped.items(), key=lambda item: min(item[1]))
+    )
+
+
+def _directed_indicator_paths(
+    indicator_callsites: tuple[_IndicatorCallsite, ...],
+    component_methods: set[MethodReference],
+    edges: Iterable[CallEdge],
+    max_paths: int = 100,
+) -> list[dict]:
+    """Find shortest directed paths between indicator-containing methods."""
+    adjacency: dict[MethodReference, list[CallEdge]] = defaultdict(list)
+    for edge in edges:
+        if edge.caller in component_methods and edge.target in component_methods:
+            adjacency[edge.caller].append(edge)
+    for method in adjacency:
+        adjacency[method].sort(key=lambda edge: (_method_key(edge.target), edge.line_number))
+
+    targets: dict[MethodReference, list[_IndicatorCallsite]] = defaultdict(list)
+    for item in indicator_callsites:
+        targets[item.caller].append(item)
+
+    paths: list[dict] = []
+    starts = sorted(targets, key=_method_key)
+    for start in starts:
+        found = {start: (start, ())}
+        queue = deque([start])
+        while queue:
+            current = queue.popleft()
+            methods, path_edges = found[current]
+            for edge in adjacency.get(current, ()):
+                target = edge.target
+                if target in found:
+                    continue
+                next_methods = methods + (target,)
+                next_edges = path_edges + (edge,)
+                found[target] = (next_methods, next_edges)
+                queue.append(target)
+                if target in targets and target != start:
+                    paths.append({
+                        "from_method": _describe_method(start),
+                        "to_method": _describe_method(target),
+                        "methods": [_describe_method(method) for method in next_methods],
+                        "edges": [_describe_edge(item) for item in next_edges],
+                    })
+                    if len(paths) >= max_paths:
+                        return paths
+    return paths
+
+
+def build_caller_context_report(
+    graph: CallGraph,
+    behaviour: Behaviour,
+    *,
+    caller_depth: int = 5,
+    static_indicators: Iterable[object] = (),
+) -> dict:
+    """Discover all API indicators, expand callers, and merge overlapping contexts."""
+    if caller_depth < 0:
+        raise ValueError("caller_depth cannot be negative.")
+
+    indicator_callsites = _indicator_callsites(graph, behaviour)
+    defined = set(graph.defined_methods)
+    incoming_lists: dict[MethodReference, list[CallEdge]] = defaultdict(list)
+    for edge in graph.edges:
+        if edge.caller in defined and edge.target in defined:
+            incoming_lists[edge.target].append(edge)
+    incoming = {
+        method: tuple(sorted(edges, key=lambda edge: (_method_key(edge.caller), edge.line_number)))
+        for method, edges in incoming_lists.items()
+    }
+
+    contexts = tuple(
+        _expand_callers(item, incoming, defined, caller_depth)
+        for item in indicator_callsites
+    )
+    merged_components = []
+    for component_index, indices in enumerate(_components(contexts), start=1):
+        component_contexts = [contexts[index] for index in indices]
+        component_methods = set().union(*(context.methods for context in component_contexts))
+        component_edges = {
+            _edge_key(edge): edge
+            for context in component_contexts
+            for edge in context.edges
+        }
+        method_counts: dict[MethodReference, int] = defaultdict(int)
+        for context in component_contexts:
+            for method in context.methods:
+                method_counts[method] += 1
+        shared_methods = sorted(
+            (method for method, count in method_counts.items() if count > 1),
+            key=_method_key,
+        )
+        component_indicators = tuple(context.indicator for context in component_contexts)
+        directed_paths = _directed_indicator_paths(
+            component_indicators, component_methods, component_edges.values()
+        )
+        merged_components.append({
+            "component_id": component_index,
+            "relationship": (
+                "connected_indicator_methods"
+                if directed_paths
+                else "shared_context_only"
+                if len(component_indicators) > 1
+                else "single_indicator_context"
+            ),
+            "indicator_count": len(component_indicators),
+            "indicators": [
+                {
+                    "role": item.role,
+                    "api": _describe_method(item.api),
+                    "containing_method": _describe_method(item.caller),
+                    "file": item.edge.smali_file,
+                    "line": item.edge.line_number,
+                    "opcode": item.edge.opcode,
+                }
+                for item in component_indicators
+            ],
+            "shared_methods": [_describe_method(method) for method in shared_methods],
+            "methods": [
+                {
+                    "method": _describe_method(method),
+                    "minimum_caller_depth": min(
+                        context.depths[method]
+                        for context in component_contexts
+                        if method in context.depths
+                    ),
+                }
+                for method in sorted(component_methods, key=_method_key)
+            ],
+            "edges": [
+                _describe_edge(edge)
+                for edge in sorted(component_edges.values(), key=_edge_key)
+            ],
+            "directed_indicator_paths": directed_paths,
+        })
+
+    static_matches = [
+        {
+            "role": getattr(item, "role", ""),
+            "kind": getattr(item, "kind", ""),
+            "value": getattr(item, "value", ""),
+            "file": getattr(item, "file", ""),
+            "line": getattr(item, "line_number", 0),
+            "note": "Static context only; not a method callsite.",
+        }
+        for item in static_indicators
+    ]
+    role_counts = {
+        role: sum(item.role == role for item in indicator_callsites)
+        for role in ("source", "transformation", "sink", "supporting")
+    }
+    return {
+        "behaviour_key": behaviour.key,
+        "behaviour_title": behaviour.title,
+        "caller_depth": caller_depth,
+        "indicator_callsite_count": len(indicator_callsites),
+        "indicator_counts_by_role": role_counts,
+        "caller_context_count": len(contexts),
+        "merged_component_count": len(merged_components),
+        "indicators_without_method_context": [],
+        "static_indicators": static_matches,
+        "components": merged_components,
+        "analysis_scope": (
+            "API indicator callsites are located by exact declaring class and method name. "
+            "Caller expansion follows internal caller-to-callee graph edges and preserves "
+            "alternate branches. Shared ancestors indicate shared context, not sequential "
+            "execution. Directed paths indicate method-call reachability only, not register-level "
+            "data flow, runtime execution, or malicious intent. Manifest permissions and string "
+            "matches are retained as static context and are not treated as callsites."
+        ),
+    }
