@@ -277,6 +277,29 @@ def build_caller_context_report(
                 }
                 for item in component_indicators
             ],
+            "caller_contexts": [
+                {
+                    "indicator": {
+                        "role": context.indicator.role,
+                        "api": _describe_method(context.indicator.api),
+                        "containing_method": _describe_method(context.indicator.caller),
+                        "file": context.indicator.edge.smali_file,
+                        "line": context.indicator.edge.line_number,
+                    },
+                    "methods": [
+                        {
+                            "method": _describe_method(method),
+                            "caller_depth": context.depths[method],
+                        }
+                        for method in sorted(context.methods, key=_method_key)
+                    ],
+                    "edges": [
+                        _describe_edge(edge)
+                        for edge in sorted(context.edges, key=_edge_key)
+                    ],
+                }
+                for context in component_contexts
+            ],
             "shared_methods": [_describe_method(method) for method in shared_methods],
             "methods": [
                 {
@@ -295,6 +318,26 @@ def build_caller_context_report(
             ],
             "directed_indicator_paths": directed_paths,
         })
+
+    matched_indicator_keys = {
+        (item.role, item.api.class_descriptor, item.api.name)
+        for item in indicator_callsites
+    }
+    catalogue_apis_without_callsites = []
+    for role, group in (
+        ("source", behaviour.sources),
+        ("transformation", behaviour.transformations),
+        ("sink", behaviour.sinks),
+        ("supporting", behaviour.supporting_indicators),
+    ):
+        for api in group.apis:
+            for method_name in api.methods:
+                if (role, api.class_descriptor, method_name) not in matched_indicator_keys:
+                    catalogue_apis_without_callsites.append({
+                        "role": role,
+                        "class": api.class_descriptor,
+                        "method": method_name,
+                    })
 
     static_matches = [
         {
@@ -319,7 +362,7 @@ def build_caller_context_report(
         "indicator_counts_by_role": role_counts,
         "caller_context_count": len(contexts),
         "merged_component_count": len(merged_components),
-        "indicators_without_method_context": [],
+        "catalogue_apis_without_callsites": catalogue_apis_without_callsites,
         "static_indicators": static_matches,
         "components": merged_components,
         "analysis_scope": (
