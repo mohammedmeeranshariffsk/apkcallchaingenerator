@@ -209,6 +209,69 @@ def _directed_indicator_paths(
     return paths
 
 
+
+
+def _potential_call_chains(
+    contexts: tuple[_CallerContext, ...],
+    *,
+    max_paths_per_indicator: int = 10,
+) -> list[dict]:
+    """Build bounded caller-to-indicator chains without requiring source/sink pairs."""
+    chains: list[dict] = []
+    seen: set[tuple] = set()
+    for context in contexts:
+        goal = context.indicator.caller
+        incoming: dict[MethodReference, list[CallEdge]] = defaultdict(list)
+        for edge in context.edges:
+            incoming[edge.target].append(edge)
+        for method in incoming:
+            incoming[method].sort(key=lambda edge: (_method_key(edge.caller), edge.line_number))
+        paths: list[tuple[tuple[MethodReference, ...], tuple[CallEdge, ...]]] = []
+
+        def walk_back(current, methods_reversed, edges_reversed):
+            if len(paths) >= max_paths_per_indicator:
+                return
+            parents = [edge for edge in incoming.get(current, ()) if edge.caller not in methods_reversed]
+            if not parents:
+                paths.append((tuple(reversed(methods_reversed)), tuple(reversed(edges_reversed))))
+                return
+            for edge in parents:
+                walk_back(edge.caller, methods_reversed + (edge.caller,), edges_reversed + (edge,))
+                if len(paths) >= max_paths_per_indicator:
+                    return
+
+        walk_back(goal, (goal,), ())
+        if not paths:
+            paths.append(((goal,), ()))
+        for methods, edges in paths:
+            api = _describe_method(context.indicator.api)
+            method_names = tuple(_describe_method(method) for method in methods)
+            key = (context.indicator.role, api, _describe_method(goal), method_names,
+                   tuple((edge.smali_file, edge.line_number) for edge in edges))
+            if key in seen:
+                continue
+            seen.add(key)
+            chains.append({
+                "chain_id": len(chains) + 1,
+                "indicator_role": context.indicator.role,
+                "indicator_api": api,
+                "indicator_method": _describe_method(goal),
+                "methods": list(method_names),
+                "connections": [
+                    {"caller": _describe_method(edge.caller),
+                     "callee": _describe_method(edge.target),
+                     "kind": edge.edge_kind, "file": edge.smali_file, "line": edge.line_number}
+                    for edge in edges
+                ],
+                "api_callsite": {
+                    "api": api, "file": context.indicator.edge.smali_file,
+                    "line": context.indicator.edge.line_number,
+                    "opcode": context.indicator.edge.opcode,
+                },
+            })
+    return chains
+
+
 def build_caller_context_report(
     graph: CallGraph,
     behaviour: Behaviour,
@@ -362,6 +425,7 @@ def build_caller_context_report(
         "indicator_counts_by_role": role_counts,
         "caller_context_count": len(contexts),
         "merged_component_count": len(merged_components),
+        "potential_call_chains": _potential_call_chains(contexts),
         "catalogue_apis_without_callsites": catalogue_apis_without_callsites,
         "static_indicators": static_matches,
         "components": merged_components,
