@@ -436,7 +436,7 @@ def run_analysis(
                         evaluated_count += 1
                         results.append({
                             "call_chain": call_chain,
-                            "call_edges": call_edges,
+                            "indicator": candidate.indicator_metadata,
                             "summary": result.summary,
                             "assessment": result.assessment,
                             "classification": getattr(result, "classification", ""),
