@@ -3,12 +3,10 @@
 from __future__ import annotations
 
 import hashlib
-import pickle
+import json
 import tempfile
 from pathlib import Path
-from typing import Callable, TypeVar
-
-T = TypeVar("T")
+from typing import Any
 
 
 def sha256_file(path: str | Path) -> str:
@@ -35,29 +33,33 @@ def smali_tree_fingerprint(root: str | Path, *, version: str) -> str:
     return digest.hexdigest()
 
 
-def load_cached_value(path: str | Path, fingerprint: str) -> T | None:
-    cache_path = Path(path)
+def load_cached_value(path: str | Path, fingerprint: str) -> Any | None:
+    """Load JSON cache data only when its content fingerprint matches."""
     try:
-        with cache_path.open("rb") as stream:
-            payload = pickle.load(stream)
+        with Path(path).open("r", encoding="utf-8") as stream:
+            payload = json.load(stream)
         if not isinstance(payload, dict) or payload.get("fingerprint") != fingerprint:
             return None
         return payload.get("value")
-    except (OSError, EOFError, pickle.PickleError, AttributeError, ValueError, TypeError):
+    except (OSError, UnicodeError, json.JSONDecodeError, TypeError, ValueError):
         return None
 
 
-def save_cached_value(path: str | Path, fingerprint: str, value: T) -> None:
+def save_cached_value(path: str | Path, fingerprint: str, value: Any) -> None:
+    """Atomically save JSON-serializable cache data."""
     cache_path = Path(path)
     cache_path.parent.mkdir(parents=True, exist_ok=True)
     temporary_path: Path | None = None
     try:
         with tempfile.NamedTemporaryFile(
-            mode="wb", dir=cache_path.parent, prefix=f".{cache_path.name}.",
-            suffix=".tmp", delete=False,
+            mode="w", encoding="utf-8", dir=cache_path.parent,
+            prefix=f".{cache_path.name}.", suffix=".tmp", delete=False,
         ) as stream:
             temporary_path = Path(stream.name)
-            pickle.dump({"fingerprint": fingerprint, "value": value}, stream, protocol=pickle.HIGHEST_PROTOCOL)
+            json.dump(
+                {"fingerprint": fingerprint, "value": value},
+                stream, ensure_ascii=False, separators=(",", ":"),
+            )
         temporary_path.replace(cache_path)
     finally:
         if temporary_path is not None and temporary_path.exists():
