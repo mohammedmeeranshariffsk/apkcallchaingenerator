@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Callable
 
 from apkcallchaingenerator.behaviour_analysis import analyze_behaviour
@@ -22,7 +23,7 @@ from apkcallchaingenerator.evaluation import (
 from apkcallchaingenerator.evidence import build_candidate_evidence
 from apkcallchaingenerator.reporting import build_analysis_report, write_analysis_report
 from apkcallchaingenerator.observability import configure_phoenix_tracing
-from apkcallchaingenerator.smali import extract_smali_tree
+from apkcallchaingenerator.smali.parser import extract_smali_tree_cached
 from apkcallchaingenerator.static_indicators import scan_static_indicators
 from apkcallchaingenerator.token_budget import measure_prompt_tokens
 
@@ -124,8 +125,11 @@ def run_analysis(
             _mark_span_ok(decompile_span)
         progress("Extracting Smali methods from decoded DEX files.")
         with span("apk_analysis.extract_smali") as extract_span:
-            methods = extract_smali_tree(smali_root)
-            progress(f"Smali extraction complete: {len(methods)} methods found.")
+            methods, smali_cache_hit = extract_smali_tree_cached(
+                smali_root, Path("build") / "cache" / "smali-methods"
+            )
+            cache_status = "cache hit" if smali_cache_hit else "cache miss; extracted and cached"
+            progress(f"Smali extraction complete: {len(methods)} methods found ({cache_status}).")
             progress("Building the inter-method call graph.")
             graph = build_call_graph(methods)
             progress(f"Call graph built: {len(graph.defined_methods)} methods and {len(graph.edges)} edges.")
@@ -177,8 +181,45 @@ def run_analysis(
             ranked_groups = group_and_rank_candidate_paths(
                 analysis.candidate_paths, analysis.transformations, analysis.supporting_indicators
             )
-            groups = ranked_groups[:max_candidates]
-            progress(f"Candidate ranking complete: {len(ranked_groups)} groups; selected {len(groups)}.")
+            # Source-to-sink groups remain supplementary diagnostics. LLM
+            # evaluation is driven by the independently discovered indicator-led
+            # caller chains, including transformation/supporting-only candidates.
+            method_lookup = {
+                f"{item.method.class_descriptor}->{item.method.name}{item.method.descriptor}": item.method
+                for item in methods
+            }
+            groups = []
+            unresolved_methods = 0
+            for chain in potential_call_chains:
+                chain_methods = []
+                for signature in chain["methods"]:
+                    method = method_lookup.get(signature)
+                    if method is None:
+                        unresolved_methods += 1
+                        continue
+                    chain_methods.append(method)
+                if not chain_methods:
+                    continue
+                metadata = {
+                    "indicator_role": chain["indicator_role"],
+                    "indicator_api": chain["indicator_api"],
+                    "indicator_method": chain["indicator_method"],
+                    "api_callsite": chain["api_callsite"],
+                    "indicator_callsites": chain["indicator_callsites"],
+                }
+                groups.append(SimpleNamespace(
+                    methods=tuple(chain_methods),
+                    paths=(),
+                    transformation_matches=(),
+                    supporting_matches=(),
+                    rank=len(groups) + 1,
+                    score=0,
+                    indicator_metadata=metadata,
+                ))
+            progress(
+                f"Candidate discovery complete: {len(ranked_groups)} connected source-to-sink groups "
+                f"(supplementary), {len(groups)} indicator-led chains selected for evaluation."
+            )
             if not groups:
                 progress("No candidates were discovered. Writing an empty-candidate report; stage counts are available in Phoenix.")
             discovery_span.set_attribute("discovery.source_match_count", len(analysis.sources))
@@ -297,7 +338,8 @@ def run_analysis(
                     f"{method.class_descriptor}->{method.name}{method.descriptor}"
                     for method in candidate.methods
                 )
-                candidate_id = hashlib.sha256(candidate_key.encode("utf-8")).hexdigest()[:16]
+                candidate_identity = candidate_key + "|" + repr(getattr(candidate, "indicator_metadata", None))
+                candidate_id = hashlib.sha256(candidate_identity.encode("utf-8")).hexdigest()[:16]
                 candidate_span.set_attribute("candidate.id", candidate_id)
                 candidate_span.set_attribute("candidate.rank", candidate.rank)
                 candidate_span.set_attribute("candidate.heuristic_score", candidate.score)
@@ -358,51 +400,12 @@ def run_analysis(
                     f"{method.class_descriptor}->{method.name}{method.descriptor}"
                     for method in candidate.methods
                 ]
-                # The route methods end at the APK method that invokes the sink.
-                # Include the matched external sink API call(s) as the final hop(s)
-                # so the reviewer can see the actual operation, not just its wrapper.
-                sink_calls = dict.fromkeys(
-                    (
-                        f"{path.sink.invocation.target.class_descriptor}->"
-                        f"{path.sink.invocation.target.name}"
-                        f"{path.sink.invocation.target.descriptor}"
-                    )
-                    for path in candidate.paths
-                )
-                call_chain.extend(sink_calls)
-                call_edges = []
-                seen_call_edges = set()
-                for path in candidate.paths:
-                    for edge in path.call_edges:
-                        key = (
-                            edge.caller,
-                            edge.target,
-                            edge.smali_file,
-                            edge.line_number,
-                            edge.edge_kind,
-                        )
-                        if key in seen_call_edges:
-                            continue
-                        seen_call_edges.add(key)
-                        call_edges.append({
-                            "kind": edge.edge_kind,
-                            "caller": (
-                                f"{edge.caller.class_descriptor}->{edge.caller.name}"
-                                f"{edge.caller.descriptor}"
-                            ),
-                            "callee": (
-                                f"{edge.target.class_descriptor}->{edge.target.name}"
-                                f"{edge.target.descriptor}"
-                            ),
-                            "file": edge.smali_file,
-                            "line": edge.line_number,
-                        })
                 if not measurement.within_budget:
                     budget_skipped_count += 1
                     run_span.set_attribute("analysis.budget_skipped_count", budget_skipped_count)
                     results.append({
                         "call_chain": call_chain,
-                        "call_edges": call_edges,
+                        "indicator": candidate.indicator_metadata,
                         "summary": "Not evaluated because the candidate exceeded the configured token budget.",
                         "assessment": "not_evaluated",
                     })
@@ -437,7 +440,7 @@ def run_analysis(
                         evaluated_count += 1
                         results.append({
                             "call_chain": call_chain,
-                            "call_edges": call_edges,
+                            "indicator": candidate.indicator_metadata,
                             "summary": result.summary,
                             "assessment": result.assessment,
                             "classification": getattr(result, "classification", ""),
@@ -458,7 +461,7 @@ def run_analysis(
                             run_span.set_attribute("analysis.evaluation_failed_count", evaluation_failed_count)
                             results.append({
                                 "call_chain": call_chain,
-                                "call_edges": call_edges,
+                                "indicator": candidate.indicator_metadata,
                                 "summary": "Not evaluated because the LLM evaluation failed.",
                                 "assessment": "not_evaluated",
                             })

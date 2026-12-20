@@ -7,6 +7,7 @@ from apkcallchaingenerator.smali.parser import (
     SmaliExtractionError,
     SmaliInstruction,
     extract_smali_tree,
+    extract_smali_tree_cached,
     parse_smali_file,
 )
 
@@ -17,5 +18,6 @@ __all__ = [
     "SmaliExtractionError",
     "SmaliInstruction",
     "extract_smali_tree",
+    "extract_smali_tree_cached",
     "parse_smali_file",
 ]

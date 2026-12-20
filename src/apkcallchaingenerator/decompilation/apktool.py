@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import shutil
 import subprocess
 from dataclasses import dataclass
@@ -10,6 +11,7 @@ from pathlib import Path
 
 from apkcallchaingenerator.configuration import ToolConfigError, ToolPaths
 from apkcallchaingenerator.decompilation.archive_compat import prepare_apk_archive
+from apkcallchaingenerator.stage_cache import sha256_file
 
 
 class ApkDecompilationError(RuntimeError):
@@ -39,6 +41,26 @@ def _has_smali(output_dir: Path) -> bool:
         if smali_dir.is_dir()
         for path in smali_dir.rglob("*.smali")
     )
+
+
+
+def _decode_cache_fingerprint(apk: Path, apktool: Path) -> str:
+    """Identify decoded output by the APK bytes and exact Apktool JAR bytes."""
+    import hashlib
+
+    digest = hashlib.sha256()
+    digest.update(b"apktool-full-decode-cache-v1\\0")
+    digest.update(sha256_file(apk).encode("ascii"))
+    digest.update(b"\\0")
+    digest.update(sha256_file(apktool).encode("ascii"))
+    return digest.hexdigest()
+
+
+def _write_decode_cache(marker: Path, metadata: dict) -> None:
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    temporary = marker.with_suffix(marker.suffix + ".tmp")
+    temporary.write_text(json.dumps(metadata, indent=2), encoding="utf-8")
+    temporary.replace(marker)
 
 
 def decompile_apk_with_result(
@@ -80,6 +102,30 @@ def decompile_apk_with_result(
             f"remapped {len(preparation.remapped_asset_paths)} incompatible asset paths)."
         )
 
+    cache_fingerprint = _decode_cache_fingerprint(apk, apktool)
+    cache_marker = destination / ".apkcallchaingenerator-decode-cache.json"
+    try:
+        cache_metadata = json.loads(cache_marker.read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError):
+        cache_metadata = {}
+    if (
+        cache_metadata.get("fingerprint") == cache_fingerprint
+        and _has_smali(destination)
+    ):
+        if progress_callback:
+            progress_callback(f"Apktool decode cache hit; reusing decoded Smali in {destination}.")
+        return DecompilationResult(
+            output_dir=destination,
+            resource_decoding=cache_metadata.get("resource_decoding", "full"),
+            fallback_used=bool(cache_metadata.get("fallback_used", False)),
+            primary_error=cache_metadata.get("primary_error"),
+            archive_preparation=preparation.to_dict(),
+        )
+
+    # A stale or incomplete destination must never be mixed with fresh output.
+    if destination.exists():
+        shutil.rmtree(destination)
+
     base_command = [
         "java", "-jar", str(apktool), "d", str(apk_for_decode),
         "-o", str(destination), "-f",
@@ -93,6 +139,12 @@ def decompile_apk_with_result(
             raise ApkDecompilationError(
                 "Apktool completed normal decoding but did not produce Smali source files."
             )
+        _write_decode_cache(cache_marker, {
+            "fingerprint": cache_fingerprint,
+            "resource_decoding": "full",
+            "fallback_used": False,
+            "primary_error": None,
+        })
         if progress_callback:
             progress_callback(f"Apktool full decode completed; Smali files are present in {destination}.")
         return DecompilationResult(destination, "full", False, archive_preparation=preparation.to_dict())
@@ -145,6 +197,12 @@ def decompile_apk_with_result(
             f"Normal decode failure: {primary_error}"
         )
 
+    _write_decode_cache(cache_marker, {
+        "fingerprint": cache_fingerprint,
+        "resource_decoding": "skipped",
+        "fallback_used": True,
+        "primary_error": primary_error,
+    })
     if progress_callback:
         progress_callback(f"Resource-free decode completed; Smali files are present in {destination}.")
     return DecompilationResult(

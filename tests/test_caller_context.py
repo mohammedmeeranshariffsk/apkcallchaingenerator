@@ -162,7 +162,8 @@ def test_generates_potential_chain_from_supporting_indicator_without_source_or_s
     assert chain["indicator_role"] == "supporting"
     assert chain["indicator_api"].endswith("->openConnection()V")
     assert chain["methods"] == ["Lapp/Worker;->run()V"]
-    assert chain["connections"] == []
+    assert "connections" not in chain
+    assert chain["api_callsite"]["line"] == 11
 
 
 def test_potential_chains_keep_branch_paths_separate():
@@ -196,3 +197,62 @@ def test_rejects_negative_caller_depth():
         assert "caller_depth" in str(exc)
     else:
         raise AssertionError("Expected negative caller depth to fail")
+
+
+def test_potential_chain_selection_interleaves_roles_before_api_diversity():
+    apis = [
+        MethodReference("Landroid/A;", "sourceOne", "()V"),
+        MethodReference("Landroid/A;", "sourceTwo", "()V"),
+        MethodReference("Landroid/B;", "transform", "()V"),
+        MethodReference("Landroid/C;", "sink", "()V"),
+        MethodReference("Landroid/D;", "support", "()V"),
+    ]
+    graph = build_call_graph([
+        _method(f"Lapp/Worker{index};", "run", [
+            Invocation("invoke-static", api, (), index + 1)
+        ])
+        for index, api in enumerate(apis)
+    ])
+    behaviour = _behaviour(
+        sources=[
+            ApiIndicator(apis[0].class_descriptor, (apis[0].name,)),
+            ApiIndicator(apis[1].class_descriptor, (apis[1].name,)),
+        ],
+        transforms=[ApiIndicator(apis[2].class_descriptor, (apis[2].name,))],
+        sinks=[ApiIndicator(apis[3].class_descriptor, (apis[3].name,))],
+        supporting=[ApiIndicator(apis[4].class_descriptor, (apis[4].name,))],
+    )
+
+    report = build_caller_context_report(graph, behaviour)
+    chains = report["potential_call_chains"]
+
+    assert [item["indicator_role"] for item in chains[:4]] == [
+        "source", "transformation", "sink", "supporting"
+    ]
+    assert len(chains) == 5
+    assert len(chains[0]["indicator_callsites"]) == 1
+
+
+def test_duplicate_method_routes_keep_distinct_indicator_callsites():
+    api_a = MethodReference("Landroid/A;", "first", "()V")
+    api_b = MethodReference("Landroid/B;", "second", "()V")
+    graph = build_call_graph([
+        _method("Lapp/Worker;", "run", [
+            Invocation("invoke-static", api_a, (), 1),
+            Invocation("invoke-static", api_b, (), 2),
+        ])
+    ])
+    behaviour = _behaviour(
+        sources=[ApiIndicator(api_a.class_descriptor, (api_a.name,))],
+        sinks=[ApiIndicator(api_b.class_descriptor, (api_b.name,))],
+    )
+
+    report = build_caller_context_report(graph, behaviour)
+    chains = report["potential_call_chains"]
+
+    assert len(chains) == 1
+    assert chains[0]["methods"] == ["Lapp/Worker;->run()V"]
+    assert {item["role"] for item in chains[0]["indicator_callsites"]} == {
+        "source", "sink"
+    }
+    assert {item["line"] for item in chains[0]["indicator_callsites"]} == {1, 2}

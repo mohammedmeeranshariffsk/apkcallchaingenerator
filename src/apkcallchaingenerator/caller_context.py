@@ -217,8 +217,7 @@ def _potential_call_chains(
     max_paths_per_indicator: int = 10,
 ) -> list[dict]:
     """Build bounded caller-to-indicator chains without requiring source/sink pairs."""
-    chains: list[dict] = []
-    seen: set[tuple] = set()
+    routes: dict[tuple[str, ...], dict] = {}
     for context in contexts:
         goal = context.indicator.caller
         incoming: dict[MethodReference, list[CallEdge]] = defaultdict(list)
@@ -246,30 +245,73 @@ def _potential_call_chains(
         for methods, edges in paths:
             api = _describe_method(context.indicator.api)
             method_names = tuple(_describe_method(method) for method in methods)
-            key = (context.indicator.role, api, _describe_method(goal), method_names,
-                   tuple((edge.smali_file, edge.line_number) for edge in edges))
-            if key in seen:
+            callsite = {
+                "role": context.indicator.role,
+                "api": api,
+                "method": _describe_method(goal),
+                "file": context.indicator.edge.smali_file,
+                "line": context.indicator.edge.line_number,
+                "opcode": context.indicator.edge.opcode,
+            }
+            route = routes.get(method_names)
+            if route is None:
+                route = {
+                    "chain_id": 0,
+                    "indicator_role": context.indicator.role,
+                    "indicator_api": api,
+                    "indicator_method": _describe_method(goal),
+                    "methods": list(method_names),
+                    "api_callsite": {
+                        "api": api, "file": context.indicator.edge.smali_file,
+                        "line": context.indicator.edge.line_number,
+                        "opcode": context.indicator.edge.opcode,
+                    },
+                    "indicator_callsites": [],
+                }
+                routes[method_names] = route
+            if callsite not in route["indicator_callsites"]:
+                route["indicator_callsites"].append(callsite)
+    # Interleave role/API buckets so one lexically early role cannot consume
+    # the entire candidate limit. Within each bucket, preserve deterministic order.
+    chains = list(routes.values())
+    role_priority = {"source": 0, "transformation": 1, "sink": 2, "supporting": 3}
+    for chain in chains:
+        chain["indicator_callsites"].sort(
+            key=lambda item: (
+                role_priority.get(item["role"], 99),
+                item["api"], item["file"], item["line"],
+            )
+        )
+        primary = chain["indicator_callsites"][0]
+        chain["indicator_role"] = primary["role"]
+        chain["indicator_api"] = primary["api"]
+        chain["indicator_method"] = primary["method"]
+        chain["api_callsite"] = {
+            "api": primary["api"], "file": primary["file"],
+            "line": primary["line"], "opcode": primary["opcode"],
+        }
+    by_role: dict[str, dict[str, deque[dict]]] = defaultdict(lambda: defaultdict(deque))
+    for chain in chains:
+        by_role[chain["indicator_role"]][chain["indicator_api"]].append(chain)
+    ordered: list[dict] = []
+    role_order = ("source", "transformation", "sink", "supporting")
+    api_positions = {role: 0 for role in role_order}
+    while any(
+        any(items for items in by_role.get(role, {}).values())
+        for role in role_order
+    ):
+        for role in role_order:
+            api_buckets = by_role.get(role, {})
+            active_apis = sorted(api for api, items in api_buckets.items() if items)
+            if not active_apis:
                 continue
-            seen.add(key)
-            chains.append({
-                "chain_id": len(chains) + 1,
-                "indicator_role": context.indicator.role,
-                "indicator_api": api,
-                "indicator_method": _describe_method(goal),
-                "methods": list(method_names),
-                "connections": [
-                    {"caller": _describe_method(edge.caller),
-                     "callee": _describe_method(edge.target),
-                     "kind": edge.edge_kind, "file": edge.smali_file, "line": edge.line_number}
-                    for edge in edges
-                ],
-                "api_callsite": {
-                    "api": api, "file": context.indicator.edge.smali_file,
-                    "line": context.indicator.edge.line_number,
-                    "opcode": context.indicator.edge.opcode,
-                },
-            })
-    return chains
+            position = api_positions[role] % len(active_apis)
+            api = active_apis[position]
+            ordered.append(api_buckets[api].popleft())
+            api_positions[role] += 1
+    for index, chain in enumerate(ordered, start=1):
+        chain["chain_id"] = index
+    return ordered
 
 
 def build_caller_context_report(

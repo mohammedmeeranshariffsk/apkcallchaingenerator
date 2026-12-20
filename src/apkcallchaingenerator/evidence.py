@@ -63,6 +63,7 @@ class CandidateEvidence:
     total_characters: int
     truncated: bool
     static_indicators: tuple[StaticIndicatorMatch, ...] = ()
+    indicator_metadata: dict | None = None
     evidence_scope: str = "static_smali_source_and_package_indicators"
 
 
@@ -215,10 +216,10 @@ def build_candidate_evidence(
 
     matches: dict[tuple, ApiCallEvidence] = {}
     all_matches = []
-    for path in candidate.paths:
+    for path in getattr(candidate, "paths", ()):
         all_matches.extend((path.source, path.sink))
-    all_matches.extend(candidate.transformation_matches)
-    all_matches.extend(candidate.supporting_matches)
+    all_matches.extend(getattr(candidate, "transformation_matches", ()))
+    all_matches.extend(getattr(candidate, "supporting_matches", ()))
     for match in all_matches:
         call = _api_call(match)
         key = (
@@ -234,7 +235,7 @@ def build_candidate_evidence(
     ))
 
     route_edges = {}
-    for path in candidate.paths:
+    for path in getattr(candidate, "paths", ()):
         for edge in path.call_edges:
             key = (
                 edge.caller,
@@ -271,6 +272,7 @@ def build_candidate_evidence(
         total_characters=sum(len(item.code) for item in method_evidence),
         truncated=any_truncated,
         static_indicators=static_matches,
+        indicator_metadata=getattr(candidate, "indicator_metadata", None),
         evidence_scope=(
             "static_smali_source_and_package_indicators"
             if static_matches
