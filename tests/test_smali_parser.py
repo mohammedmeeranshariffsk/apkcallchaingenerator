@@ -5,6 +5,7 @@ import pytest
 from apkcallchaingenerator.smali import (
     SmaliExtractionError,
     extract_smali_tree,
+    extract_smali_tree_cached,
     parse_smali_file,
 )
 
@@ -114,3 +115,34 @@ def test_reports_unterminated_method(tmp_path: Path):
     )
     with pytest.raises(SmaliExtractionError, match="Unterminated method"):
         parse_smali_file(source)
+
+
+
+def test_cached_smali_extraction_reuses_and_invalidates_by_content(tmp_path: Path):
+    smali = tmp_path / "smali" / "Main.smali"
+    smali.parent.mkdir(parents=True)
+    smali.write_text(
+        ".class public Lexample/Main;\\n"
+        ".method public first()V\\n"
+        ".end method\\n",
+        encoding="utf-8",
+    )
+    cache_dir = tmp_path / "cache"
+
+    first, first_hit = extract_smali_tree_cached(tmp_path, cache_dir)
+    second, second_hit = extract_smali_tree_cached(tmp_path, cache_dir)
+
+    assert first_hit is False
+    assert second_hit is True
+    assert second == first
+
+    smali.write_text(
+        ".class public Lexample/Main;\\n"
+        ".method public second()V\\n"
+        ".end method\\n",
+        encoding="utf-8",
+    )
+    third, third_hit = extract_smali_tree_cached(tmp_path, cache_dir)
+
+    assert third_hit is False
+    assert third[0].method.name == "second"
