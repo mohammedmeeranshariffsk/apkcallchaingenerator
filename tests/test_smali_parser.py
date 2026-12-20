@@ -122,9 +122,9 @@ def test_cached_smali_extraction_reuses_and_invalidates_by_content(tmp_path: Pat
     smali = tmp_path / "smali" / "Main.smali"
     smali.parent.mkdir(parents=True)
     smali.write_text(
-        ".class public Lexample/Main;\\n"
-        ".method public first()V\\n"
-        ".end method\\n",
+        ".class public Lexample/Main;\n"
+        ".method public first()V\n"
+        ".end method\n",
         encoding="utf-8",
     )
     cache_dir = tmp_path / "cache"
@@ -137,9 +137,9 @@ def test_cached_smali_extraction_reuses_and_invalidates_by_content(tmp_path: Pat
     assert second == first
 
     smali.write_text(
-        ".class public Lexample/Main;\\n"
-        ".method public second()V\\n"
-        ".end method\\n",
+        ".class public Lexample/Main;\n"
+        ".method public second()V\n"
+        ".end method\n",
         encoding="utf-8",
     )
     third, third_hit = extract_smali_tree_cached(tmp_path, cache_dir)
