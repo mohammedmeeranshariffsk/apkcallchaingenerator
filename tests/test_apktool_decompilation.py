@@ -150,3 +150,46 @@ def test_requires_smali_output_after_both_commands_succeed(tmp_path, monkeypatch
     with pytest.raises(ApkDecompilationError, match="produced no Smali source files"):
         decompile_apk(apk, paths, output)
     assert calls == 2
+
+
+
+def test_reuses_valid_decode_cache_without_running_apktool(tmp_path, monkeypatch):
+    apk, paths, output = make_inputs(tmp_path)
+    calls = []
+
+    def fake_run(command, **kwargs):
+        calls.append(command)
+        create_smali(output)
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    first = decompile_apk_with_result(apk, paths, output)
+    messages = []
+
+    def unexpected_run(*args, **kwargs):
+        raise AssertionError("Apktool should not run on a valid decode-cache hit")
+
+    monkeypatch.setattr(subprocess, "run", unexpected_run)
+    second = decompile_apk_with_result(apk, paths, output, progress_callback=messages.append)
+
+    assert len(calls) == 1
+    assert first.output_dir == second.output_dir
+    assert second.resource_decoding == "full"
+    assert "cache hit" in " ".join(messages).lower()
+
+
+def test_invalidates_decode_cache_when_apk_changes(tmp_path, monkeypatch):
+    apk, paths, output = make_inputs(tmp_path)
+    calls = []
+
+    def fake_run(command, **kwargs):
+        calls.append(command)
+        create_smali(output)
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    decompile_apk_with_result(apk, paths, output)
+    apk.write_bytes(b"changed APK content")
+    decompile_apk_with_result(apk, paths, output)
+
+    assert len(calls) == 2
