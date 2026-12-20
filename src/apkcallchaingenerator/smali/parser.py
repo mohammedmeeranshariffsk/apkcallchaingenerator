@@ -3,8 +3,13 @@
 from __future__ import annotations
 
 import re
+from pathlib import Path
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from apkcallchaingenerator.stage_cache import (
+    load_cached_value, save_cached_value, smali_tree_fingerprint,
+)
 
 
 _CLASS_RE = re.compile(r"^\s*\.class\s+(?:[\w-]+\s+)*(L[^;]+;)\s*$")
@@ -191,3 +196,21 @@ def extract_smali_tree(root: str | Path) -> tuple[MethodDefinition, ...]:
     for smali_file in smali_files:
         methods.extend(parse_smali_file(smali_file, relative_to=directory))
     return tuple(methods)
+
+
+
+def extract_smali_tree_cached(
+    root: str | Path,
+    cache_dir: str | Path,
+) -> tuple[tuple[MethodDefinition, ...], bool]:
+    """Extract Smali methods, reusing a cache keyed by every Smali file's content."""
+    directory = Path(root)
+    fingerprint = smali_tree_fingerprint(directory, version="smali-parser-v1")
+    cache_path = Path(cache_dir) / f"{fingerprint}.pickle"
+    cached = load_cached_value(cache_path, fingerprint)
+    if isinstance(cached, tuple) and all(isinstance(item, MethodDefinition) for item in cached):
+        return cached, True
+
+    methods = extract_smali_tree(directory)
+    save_cached_value(cache_path, fingerprint, methods)
+    return methods, False
