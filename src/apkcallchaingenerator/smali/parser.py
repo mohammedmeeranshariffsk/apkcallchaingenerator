@@ -198,18 +198,79 @@ def extract_smali_tree(root: str | Path) -> tuple[MethodDefinition, ...]:
 
 
 
+def _method_to_cache(method: MethodDefinition) -> dict:
+    return {
+        "method": {
+            "class_descriptor": method.method.class_descriptor,
+            "name": method.method.name,
+            "descriptor": method.method.descriptor,
+        },
+        "access_flags": list(method.access_flags),
+        "smali_file": method.smali_file,
+        "start_line": method.start_line,
+        "invocations": [
+            {
+                "opcode": item.opcode,
+                "target": {
+                    "class_descriptor": item.target.class_descriptor,
+                    "name": item.target.name,
+                    "descriptor": item.target.descriptor,
+                },
+                "registers": list(item.registers),
+                "line_number": item.line_number,
+            }
+            for item in method.invocations
+        ],
+        "instructions": [
+            {"opcode": item.opcode, "operands": list(item.operands), "line_number": item.line_number}
+            for item in method.instructions
+        ],
+        "implemented_interfaces": list(method.implemented_interfaces),
+    }
+
+
+def _method_from_cache(value: dict) -> MethodDefinition:
+    return MethodDefinition(
+        method=MethodReference(**value["method"]),
+        access_flags=tuple(value["access_flags"]),
+        smali_file=value["smali_file"],
+        start_line=value["start_line"],
+        invocations=tuple(
+            Invocation(
+                opcode=item["opcode"],
+                target=MethodReference(**item["target"]),
+                registers=tuple(item["registers"]),
+                line_number=item["line_number"],
+            )
+            for item in value["invocations"]
+        ),
+        instructions=tuple(
+            SmaliInstruction(
+                opcode=item["opcode"],
+                operands=tuple(item["operands"]),
+                line_number=item["line_number"],
+            )
+            for item in value["instructions"]
+        ),
+        implemented_interfaces=tuple(value["implemented_interfaces"]),
+    )
+
+
 def extract_smali_tree_cached(
     root: str | Path,
     cache_dir: str | Path,
 ) -> tuple[tuple[MethodDefinition, ...], bool]:
-    """Extract Smali methods, reusing a cache keyed by every Smali file's content."""
+    """Extract Smali methods, reusing a safe JSON cache keyed by file contents."""
     directory = Path(root)
     fingerprint = smali_tree_fingerprint(directory, version="smali-parser-v1")
-    cache_path = Path(cache_dir) / f"{fingerprint}.pickle"
+    cache_path = Path(cache_dir) / f"{fingerprint}.json"
     cached = load_cached_value(cache_path, fingerprint)
-    if isinstance(cached, tuple) and all(isinstance(item, MethodDefinition) for item in cached):
-        return cached, True
+    if isinstance(cached, list):
+        try:
+            return tuple(_method_from_cache(item) for item in cached), True
+        except (KeyError, TypeError, ValueError):
+            pass
 
     methods = extract_smali_tree(directory)
-    save_cached_value(cache_path, fingerprint, methods)
+    save_cached_value(cache_path, fingerprint, [_method_to_cache(item) for item in methods])
     return methods, False
