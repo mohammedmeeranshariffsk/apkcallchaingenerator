@@ -23,7 +23,7 @@ from apkcallchaingenerator.evaluation import (
 from apkcallchaingenerator.evidence import build_candidate_evidence
 from apkcallchaingenerator.reporting import build_analysis_report, write_analysis_report
 from apkcallchaingenerator.observability import configure_phoenix_tracing
-from apkcallchaingenerator.smali import extract_smali_tree
+from apkcallchaingenerator.smali.parser import extract_smali_tree_cached
 from apkcallchaingenerator.static_indicators import scan_static_indicators
 from apkcallchaingenerator.token_budget import measure_prompt_tokens
 
@@ -125,8 +125,11 @@ def run_analysis(
             _mark_span_ok(decompile_span)
         progress("Extracting Smali methods from decoded DEX files.")
         with span("apk_analysis.extract_smali") as extract_span:
-            methods = extract_smali_tree(smali_root)
-            progress(f"Smali extraction complete: {len(methods)} methods found.")
+            methods, smali_cache_hit = extract_smali_tree_cached(
+                smali_root, Path("build") / "cache" / "smali-methods"
+            )
+            cache_status = "cache hit" if smali_cache_hit else "cache miss; extracted and cached"
+            progress(f"Smali extraction complete: {len(methods)} methods found ({cache_status}).")
             progress("Building the inter-method call graph.")
             graph = build_call_graph(methods)
             progress(f"Call graph built: {len(graph.defined_methods)} methods and {len(graph.edges)} edges.")
